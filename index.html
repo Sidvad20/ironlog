@@ -350,7 +350,7 @@ function syncCard(){
     el('button',{textContent:'Google Drive',className:syncPick==='drive'?'primary':'',onclick:()=>{syncPick='drive';gisLoad().catch(()=>{});render()}}));
   if(syncPick==='drive'){
     msg.textContent='Keep one log on every device. Your data goes to a hidden app folder in your own Google Drive.';
-    const cid=el('input',{id:'gcid',placeholder:'Google client ID',autocapitalize:'off',autocomplete:'off',spellcheck:false,ariaLabel:'Google client ID'});
+    const cid=el('input',{id:'gcid',value:'283744290913-npehet1rs64kjr8o82q0ektgvb58tk0s.apps.googleusercontent.com',placeholder:'Google client ID',autocapitalize:'off',autocomplete:'off',spellcheck:false,ariaLabel:'Google client ID'});
     const go=el('button',{className:'primary',textContent:'Sign in with Google',disabled:!ready,onclick:async()=>{
       const v=cid.value.trim();
       if(!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(v)){msg.textContent='Paste the client ID. It ends with .apps.googleusercontent.com.';return}
