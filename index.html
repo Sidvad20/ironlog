@@ -647,7 +647,6 @@ function viewProfile(){
   return[
     ...avatar(name),field,
     el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:8px'},stat(work,'workouts'),stat(w.length,'weigh-ins'),stat(w.length?data[w[w.length-1]].kg:'–','kg now')),
-    muscleMap(),
     ...syncCard(),
     el('h2',{textContent:'Backup'}),
     el('p',{className:'mute',textContent:daysSinceBackup()===null?'No backup yet.':'Last backup: '+(daysSinceBackup()===0?'today':daysSinceBackup()+' days ago')+'.'}),
