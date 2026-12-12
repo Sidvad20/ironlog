@@ -193,7 +193,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&backupTime
 const SYNC_KEY='ironlog-sync',META_KEY='ironlog-meta';
 let meta={ts:{},del:{}},syncCfg=null,syncBusy=false,syncAgain=false,syncTimer=null,syncErr='',syncAt=store('ironlog-synced')||'';
 try{const m=JSON.parse(localStorage.getItem(META_KEY));if(m)meta={ts:m.ts||{},del:m.del||{}}}catch(e){}
-try{const c=JSON.parse(localStorage.getItem(SYNC_KEY));if(c?.repo&&c?.token)syncCfg=c}catch(e){}
+try{const c=JSON.parse(localStorage.getItem(SYNC_KEY));if((c?.kind==='drive'&&c.clientId)||(c?.repo&&c?.token))syncCfg=c}catch(e){}
 function saveMeta(){store(META_KEY,JSON.stringify(meta))}
 function stamp(k){meta.ts[k]=Date.now();delete meta.del[k]}
 function tomb(k){meta.del[k]=Date.now();delete meta.ts[k]}
@@ -221,27 +221,92 @@ function paintSync(){const n=document.getElementById('syncmsg');if(n)n.textConte
 function syncLine(){
   if(syncBusy)return 'Syncing…';
   if(syncErr)return syncErr;
-  if(!syncAt)return 'Connected to '+syncCfg.repo+'.';
+  if(!syncAt)return 'Connected to '+(syncCfg.kind==='drive'?'Google Drive':syncCfg.repo)+'.';
   const d=new Date(syncAt),t=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
   return 'Synced '+(iso(d)===iso(new Date())?'today at '+t:d.toLocaleDateString([],{day:'numeric',month:'short'})+' at '+t)+'.';
 }
-const why=e=>e instanceof Response?(e.status===401?'GitHub rejected the token. Paste a new one.':e.status===403?'The token cannot write to this repo, or GitHub is limiting requests.':e.status===404?'Repo not found. Check the name and that the token can reach it.':'GitHub returned error '+e.status+'.'):(!navigator.onLine||e instanceof TypeError)?'Offline. Sync resumes when you are back online.':'Sync failed. It will retry.';
+const why=e=>{
+  const drive=syncCfg?.kind==='drive';
+  if(e?.needAuth)return 'Google sign-in expired. Tap Sync now to sign in again.';
+  if(e instanceof Response){
+    if(drive){
+      if(e.status===401){gNeed=true;gTok=null;return 'Google sign-in expired. Tap Sync now to sign in again.'}
+      if(e.status===403)return 'Google refused access. Check that the Google Drive API is enabled for your project.';
+      return 'Google returned error '+e.status+'.';
+    }
+    return e.status===401?'GitHub rejected the token. Paste a new one.':e.status===403?'The token cannot write to this repo, or GitHub is limiting requests.':e.status===404?'Repo not found. Check the name and that the token can reach it.':'GitHub returned error '+e.status+'.';
+  }
+  return(!navigator.onLine||e instanceof TypeError)?'Offline. Sync resumes when you are back online.':'Sync failed. It will retry.';
+};
 function schedSync(){if(!syncCfg||col)return;clearTimeout(syncTimer);syncTimer=setTimeout(sync,3000)}
-async function sync(){
+
+/* ---- backends ---- */
+async function ghRead(){
+  const r=await gh('/contents/data.json');
+  if(r.status===404)return{remote:{},ver:null};
+  if(!r.ok)throw r;
+  const j=await r.json();let txt;
+  if(j.content&&j.encoding==='base64')txt=dec(j.content);
+  else{const rr=await gh('/contents/data.json',{headers:{Accept:'application/vnd.github.raw+json'}});if(!rr.ok)throw rr;txt=await rr.text()}
+  return{remote:txt.trim()?JSON.parse(txt):{},ver:j.sha};
+}
+async function ghWrite(obj,ver){
+  const w=await gh('/contents/data.json',{method:'PUT',body:JSON.stringify({message:'Iron Log sync',content:enc(JSON.stringify(obj)),...(ver?{sha:ver}:{})})});
+  if(w.status===409||w.status===422)return false;
+  if(!w.ok)throw w;return true;
+}
+const GSCOPE='https://www.googleapis.com/auth/drive.appdata',GAPI='https://www.googleapis.com/';
+let gTok=null,gExp=0,gNeed=false;
+try{const g=JSON.parse(localStorage.getItem('ironlog-gtok'));if(g?.t&&g.e>Date.now()){gTok=g.t;gExp=g.e}}catch(e){}
+function gisLoad(){return new Promise((ok,no)=>{if(window.google?.accounts?.oauth2)return ok();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.onload=ok;sc.onerror=()=>no(new Error('gsi'));document.head.append(sc)})}
+function gToken(interactive){
+  if(gTok&&Date.now()<gExp-60000)return Promise.resolve(gTok);
+  const go=()=>new Promise((ok,no)=>{
+    const tc=google.accounts.oauth2.initTokenClient({client_id:syncCfg.clientId,scope:GSCOPE,
+      callback:r=>{if(r.error||!r.access_token){gNeed=true;return no({needAuth:true})}gTok=r.access_token;gExp=Date.now()+(r.expires_in||3600)*1000;gNeed=false;store('ironlog-gtok',JSON.stringify({t:gTok,e:gExp}));ok(gTok)},
+      error_callback:()=>{gNeed=true;no({needAuth:true})}});
+    tc.requestAccessToken({prompt:interactive?'':'none'});
+  });
+  return window.google?.accounts?.oauth2?go():gisLoad().then(go);
+}
+async function gd(path,opt={}){
+  const t=await gToken(false);
+  const r=await fetch(GAPI+path,{...opt,headers:{Authorization:'Bearer '+t,...(opt.headers||{})}});
+  if(r.status===401){gTok=null;try{localStorage.removeItem('ironlog-gtok')}catch(e){}}
+  return r;
+}
+async function gdRead(){
+  const f=await gd('drive/v3/files?spaces=appDataFolder&orderBy=createdTime&pageSize=1&fields=files(id)&q='+encodeURIComponent("name='data.json'"));
+  if(!f.ok)throw f;
+  const id=(await f.json()).files?.[0]?.id;
+  if(!id)return{remote:{},ver:null};
+  const r=await gd('drive/v3/files/'+id+'?alt=media');
+  if(!r.ok)throw r;
+  const t=await r.text();
+  return{remote:t.trim()?JSON.parse(t):{},ver:id};
+}
+async function gdWrite(obj,id){
+  const body=JSON.stringify(obj);
+  if(id){
+    const r=await gd('upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+    if(!r.ok)throw r;return true;
+  }
+  const b='ilb'+Date.now(),mp='--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:'data.json',parents:['appDataFolder']})+'\r\n--'+b+'\r\nContent-Type: application/json\r\n\r\n'+body+'\r\n--'+b+'--';
+  const r=await gd('upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp});
+  if(!r.ok)throw r;return true;
+}
+if(syncCfg?.kind==='drive')gisLoad().catch(()=>{});
+async function sync(manual){
   if(!syncCfg||col)return false;
   if(syncBusy){syncAgain=true;return false}
+  const drive=syncCfg.kind==='drive';
+  if(drive&&gNeed&&!manual)return false;
   syncBusy=true;syncErr='';paintSync();let ok=false;
   try{
+    if(drive)await gToken(!!manual);
+    const B=drive?{read:gdRead,write:gdWrite}:{read:ghRead,write:ghWrite};
     for(let i=0;i<4;i++){
-      const r=await gh('/contents/data.json');let sha=null,remote={};
-      if(r.status!==404){
-        if(!r.ok)throw r;
-        const j=await r.json();sha=j.sha;
-        let txt;
-        if(j.content&&j.encoding==='base64')txt=dec(j.content);
-        else{const rr=await gh('/contents/data.json',{headers:{Accept:'application/vnd.github.raw+json'}});if(!rr.ok)throw rr;txt=await rr.text()}
-        remote=txt.trim()?JSON.parse(txt):{};
-      }
+      const{remote,ver}=await B.read();
       const m=mergeIn(remote);
       if(m.pull){
         data=m.out.data;meta={ts:m.out.ts,del:m.out.del};
@@ -249,11 +314,8 @@ async function sync(){
         const typing=document.activeElement?.matches('input,textarea,select');
         if(!typing&&!editing)render();
       }
-      if(m.push||!sha){
-        const body={message:'Iron Log sync',content:enc(JSON.stringify({v:1,data:m.out.data,ts:m.out.ts,del:m.out.del})),...(sha?{sha}:{})};
-        const w=await gh('/contents/data.json',{method:'PUT',body:JSON.stringify(body)});
-        if(w.status===409||w.status===422)continue;
-        if(!w.ok)throw w;
+      if(m.push||!ver){
+        if(!await B.write({v:1,data:m.out.data,ts:m.out.ts,del:m.out.del},ver))continue;
       }
       ok=true;break;
     }
@@ -262,7 +324,7 @@ async function sync(){
   }catch(e){syncErr=why(e)}
   syncBusy=false;paintSync();
   if(syncAgain){syncAgain=false;setTimeout(sync,600)}
-  else if(!ok&&syncCfg&&!/rejected|Repo not found/.test(syncErr))schedSyncLater();
+  else if(!ok&&syncCfg&&!/rejected|Repo not found|sign-in|refused/.test(syncErr))schedSyncLater();
   return ok;
 }
 function schedSyncLater(){clearTimeout(syncTimer);syncTimer=setTimeout(sync,60000)}
@@ -271,6 +333,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;const now=iso(new Date());if(now===today)return;const was=today;today=now;if(sel===was){sel=now;openEx=null;query='';if(tab==='Today'&&!document.activeElement?.matches('input,textarea,select'))render()}});
 addEventListener('online',()=>sync());
 setInterval(()=>{if(!document.hidden)sync()},60000);
+let syncPick='github';
 function syncCard(){
   if(col)return[];
   const msg=el('p',{className:'mute',id:'syncmsg'});
@@ -278,9 +341,28 @@ function syncCard(){
     msg.textContent=syncLine();
     return[el('h2',{textContent:'Cloud sync'}),msg,
       el('div',{style:'display:grid;gap:8px'},
-        el('button',{textContent:'Sync now',onclick:()=>sync()}),
-        el('button',{textContent:'Disconnect this device',onclick:()=>{syncCfg=null;syncErr='';try{localStorage.removeItem(SYNC_KEY)}catch(e){}render()}})),
+        el('button',{textContent:'Sync now',onclick:()=>sync(true)}),
+        el('button',{textContent:'Disconnect this device',onclick:()=>{syncCfg=null;syncErr='';gTok=null;gNeed=false;try{localStorage.removeItem(SYNC_KEY);localStorage.removeItem('ironlog-gtok')}catch(e){}render()}})),
       el('p',{className:'mute',textContent:'Disconnecting keeps everything on this device and stops syncing.'})];
+  }
+  const seg=el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},
+    el('button',{textContent:'GitHub',className:syncPick==='github'?'primary':'',onclick:()=>{syncPick='github';render()}}),
+    el('button',{textContent:'Google Drive',className:syncPick==='drive'?'primary':'',onclick:()=>{syncPick='drive';gisLoad().catch(()=>{});render()}}));
+  if(syncPick==='drive'){
+    msg.textContent='Keep one log on every device. Your data goes to a hidden app folder in your own Google Drive.';
+    const cid=el('input',{id:'gcid',placeholder:'Google client ID',autocapitalize:'off',autocomplete:'off',spellcheck:false,ariaLabel:'Google client ID'});
+    const go=el('button',{className:'primary',textContent:'Sign in with Google',disabled:!ready,onclick:async()=>{
+      const v=cid.value.trim();
+      if(!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(v)){msg.textContent='Paste the client ID. It ends with .apps.googleusercontent.com.';return}
+      go.disabled=true;msg.textContent='Opening Google…';
+      syncCfg={kind:'drive',clientId:v};gNeed=false;
+      const ok=await sync(true);
+      if(ok){store(SYNC_KEY,JSON.stringify(syncCfg));render()}
+      else{const e=syncErr;syncCfg=null;syncErr='';msg.textContent=/sign-in/.test(e)?'Google sign-in was closed or blocked. Allow pop-ups for this site and try again.':(e||'Could not connect.');go.disabled=false}
+    }});
+    return[el('h2',{textContent:'Cloud sync'}),seg,msg,
+      el('div',{style:'display:grid;gap:8px'},cid,go),
+      el('p',{className:'mute',textContent:'You create the client ID once in Google Cloud Console (Drive API on, Web application, this site as the allowed origin).'})];
   }
   msg.textContent='Keep one log on every device. Your data goes to a private GitHub repository that you own.';
   const repo=el('input',{id:'srepo',placeholder:'your-name/ironlog-data',autocapitalize:'off',autocomplete:'off',spellcheck:false,ariaLabel:'GitHub repository'});
@@ -289,12 +371,12 @@ function syncCard(){
     const r=repo.value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/+$/,''),t=tok.value.trim();
     if(!/^[\w.-]+\/[\w.-]+$/.test(r)||!t){msg.textContent='Enter the repository as name/repo and paste the token.';return}
     go.disabled=true;msg.textContent='Connecting…';
-    syncCfg={repo:r,token:t};
-    const ok=await sync();
+    syncCfg={kind:'github',repo:r,token:t};
+    const ok=await sync(true);
     if(ok){store(SYNC_KEY,JSON.stringify(syncCfg));render()}
     else{const e=syncErr;syncCfg=null;syncErr='';msg.textContent=e||'Could not connect.';go.disabled=false}
   }});
-  return[el('h2',{textContent:'Cloud sync'}),msg,
+  return[el('h2',{textContent:'Cloud sync'}),seg,msg,
     el('div',{style:'display:grid;gap:8px'},repo,tok,go),
     el('p',{className:'mute',textContent:'Create a private repo, then a fine-grained token on GitHub (Settings, Developer settings) with Contents read and write for that repo only.'})];
 }
