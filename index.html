@@ -164,8 +164,8 @@ let editing=false,month=null,picked=null,openEx=null,data={},col=null,ready=fals
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n};
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
-const today=new Date();
-let sel=iso(today);
+let today=iso(new Date());
+let sel=today;
 const shift=(d,n)=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()+n);return iso(x)};
 const sessions=()=>Object.keys(data).filter(k=>k.startsWith('w-')).sort().reverse().map(k=>({date:k.slice(2),...data[k]}));
 const last=(name,before)=>sessions().find(s=>s.date<before&&s.ex?.[name])?.ex[name];
@@ -267,6 +267,8 @@ async function sync(){
 }
 function schedSyncLater(){clearTimeout(syncTimer);syncTimer=setTimeout(sync,60000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+// A phone can keep the app open overnight: when it comes back on a new day, show the new day instead of yesterday.
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;const now=iso(new Date());if(now===today)return;const was=today;today=now;if(sel===was){sel=now;openEx=null;query='';if(tab==='Today'&&!document.activeElement?.matches('input,textarea,select'))render()}});
 addEventListener('online',()=>sync());
 setInterval(()=>{if(!document.hidden)sync()},60000);
 function syncCard(){
@@ -489,9 +491,9 @@ function goalCard(pts){
 }
 function viewWeight(){
   let pts=Object.keys(data).filter(k=>k.startsWith('bw-')).sort().map(k=>({d:k.slice(3),kg:data[k].kg})).filter(p=>p.kg>0);
-  const date=el('input',{type:'date',value:iso(new Date()),id:'bwd',ariaLabel:'Date'});
+  const date=el('input',{type:'date',value:iso(new Date()),max:iso(new Date()),id:'bwd',ariaLabel:'Date'});
   const kg=el('input',{type:'number',step:'0.1',inputMode:'decimal',placeholder:'kg',id:'bwk',ariaLabel:'Body weight in kg',style:'width:100px'});
-  const out=[scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
+  const out=[scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
   if(!pts.length){out.push(el('p',{className:'mute',textContent:'Add your first weigh-in to start the chart.'}));return out}
   out.push(...statsCard());
   out.push(goalCard(pts));
@@ -622,22 +624,6 @@ function avatar(name){
   if(/^data:image\//.test(photo||''))b.style.backgroundImage='url("'+photo+'")';
   return[b,input];
 }
-const SHAPES={front:[['Shoulders','M20 38q-9 2-9 14l10-3 3-11zM60 38q9 2 9 14l-10-3-3-11z'],['Chest','M25 39h14v17q-13 3-16-6zM41 39h14l2 11q-3 9-16 6z'],['Biceps','M11 54l9-3-2 22-9 1zM69 54l-9-3 2 22 9 1z'],['Core','M28 61h24l-3 34H31z'],['Legs','M30 99h9l-1 66h-9l-4-40zM50 99h-9l1 66h9l4-40z']],
-back:[['Shoulders','M20 38q-9 2-9 14l10-3 3-11zM60 38q9 2 9 14l-10-3-3-11z'],['Back','M25 39h30l2 13-10 40H33L23 52z'],['Triceps','M11 54l9-3-2 22-9 1zM69 54l-9-3 2 22 9 1z'],['Legs','M30 97h9l-1 68h-9l-4-40zM50 97h-9l1 68h9l4-40z']]};
-function trained(){
-  const from=shift(iso(new Date()),-6),on=new Set();
-  for(const s of sessions()){
-    if(s.date<from)continue;
-    for(const[n,v]of Object.entries(s.ex||{}))if(v.some(Boolean)&&GROUP[n])on.add(GROUP[n]);
-    if(s.note)for(const g of Object.keys(LIB))if(s.name.includes(g))on.add(g);
-  }
-  return on;
-}
-function muscleMap(){
-  const on=trained(),fig=side=>'<svg viewBox="0 0 80 172" role="img" aria-label="'+side+' view"><g class="skin"><circle cx="40" cy="18" r="12"/><path d="M8 75l9-1-5 22-7-2zM72 75l-9-1 5 22 7-2z"/></g>'+SHAPES[side].map(([g,d])=>'<path class="'+(on.has(g)?'lit':'')+'" d="'+d+'"/>').join('')+'</svg>';
-  const figs=el('div',{className:'body'});figs.innerHTML=fig('front')+fig('back');
-  return el('div',{className:'card'},el('h2',{textContent:'Last 7 days'}),figs,el('p',{className:'mute',style:'text-align:center',textContent:on.size?[...on].join(' · '):'Nothing logged yet this week.'}));
-}
 function viewProfile(){
   const name=data.profile?.name||'';
   const field=el('input',{id:'pname',value:name,placeholder:'Your name',ariaLabel:'Your name',autocomplete:'off',style:'text-align:center;width:100%',disabled:!ready,onchange:()=>{save('profile',{...data.profile,name:field.value.trim()});render()}});
@@ -665,7 +651,7 @@ function workoutRows(){
   const rows=[['title','start_time','exercise_title','exercise_notes','set_index','set_type','weight_kg','reps','distance_km','duration_seconds']];
   for(const s of sessions().reverse()){
     if(s.note)rows.push([s.name,s.date,'Workout Session',s.note,0,'normal','','','','']);
-    for(const[n,sets]of Object.entries(s.ex||{}))sets.filter(Boolean).forEach((x,i)=>rows.push([s.name,s.date,n,'',i,'normal',x.kg,x.reps,x.km,x.sec??(x.min!=null?x.min*60:'')]));
+    for(const[n,sets]of Object.entries(s.ex||{}))sets.filter(Boolean).forEach((x,i)=>rows.push([s.name,s.date,n,'',i,'normal',x.kg,x.reps,x.km,x.sec??(x.min!=null?Math.round(x.min*60):'')]));
   }
   return rows;
 }
@@ -792,11 +778,6 @@ if('serviceWorker'in navigator&&location.protocol==='https:'&&location.hostname!
 .bar{height:8px;border-radius:8px;background:#26221a;overflow:hidden;margin-block:10px 6px}
 .bar i{display:block;height:100%;background:var(--accent);border-radius:8px}
 button.avatar{padding:0;background-size:cover;background-position:center;background-color:#000;border-radius:50%;width:96px;height:96px}
-.body{display:flex;justify-content:center;gap:28px;margin-block:10px}
-.body svg{width:96px;height:206px}
-.body path{fill:#2a261e}
-.body .skin *{fill:#1d1b17}
-.body path.lit{fill:var(--accent);filter:drop-shadow(0 0 4px rgba(216,192,140,.7))}
 #recap{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.96);display:grid;align-content:center;gap:14px;padding:20px;overflow:auto}
 .poster{display:grid;gap:10px;text-align:center;border:1px solid var(--accent);border-radius:24px;padding:24px;background:radial-gradient(100% 60% at 50% 0,rgba(216,192,140,.18),transparent),#0c0b09;max-width:420px;width:100%;margin-inline:auto}
 .poster h2{font:700 30px var(--serif)}
