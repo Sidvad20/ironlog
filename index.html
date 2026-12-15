@@ -884,6 +884,16 @@ header.home h1{display:none}
 .hero.mid{min-height:0;align-content:start}
 .brand{display:none;text-align:center;font:600 22px var(--head);letter-spacing:.34em;padding-left:.34em;text-transform:uppercase}
 .hero.mid .brand{display:block;margin-bottom:34px}
-#view.idle .datebar{margin-top:17vh}
-#view.idle .hero{margin-top:7vh}
+#view.idle .datebar{margin-top:20vh}
+#view.idle .hero{margin-top:0}
+/* Today: date, brand, search read as one calm group */
+.datebar h2{font:600 36px/1.1 var(--serif);letter-spacing:.01em;font-variant-numeric:lining-nums}
+.datebar>button{font-size:26px;opacity:.75}
+.datebar>button:disabled{opacity:.25}
+.hero.mid .brand{font:500 13px var(--head);letter-spacing:.6em;padding-left:.6em;color:var(--accent);opacity:.85;margin:2px 0 30px}
+.hero.mid #find{height:52px;border-radius:999px;font-size:16px;letter-spacing:.02em;
+  background:rgba(255,248,230,.035);border:1px solid rgba(216,192,140,.24);
+  -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+.hero.mid #find::placeholder{color:var(--mute);opacity:.8}
+.hero.mid #find:focus{border-color:var(--accent);outline:none}
 </style></body></html>
