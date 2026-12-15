@@ -96,6 +96,7 @@ input,select,textarea{border-color:#6f6859}
 input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:var(--accent)}
 .chips button{min-height:44px;min-width:44px;border-radius:20px;padding:4px 14px;background:none;color:var(--mute);font-size:14px}
 .chips button[aria-pressed="true"]{background:var(--accent);color:var(--on)}
+.card .chips button[aria-pressed="true"][aria-pressed]{background:var(--accent);color:var(--on)}
 .results{display:grid}
 .results:empty{display:none}
 .results button{display:flex;justify-content:space-between;gap:10px;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 2px}
@@ -342,15 +343,16 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)return;cons
 addEventListener('online',()=>sync());
 setInterval(()=>{if(!document.hidden)sync()},60000);
 let syncPick='github';
+const hint=t=>el('details',{},el('summary',{className:'mute',textContent:'How to set up'}),el('p',{className:'mute',textContent:t}));
 function syncCard(){
   if(col)return[];
   const msg=el('p',{className:'mute',id:'syncmsg',role:'status'});msg.setAttribute('aria-live','polite');
   if(syncCfg){
     msg.textContent=syncLine();
     return[el('h2',{textContent:'Cloud sync'}),msg,
-      el('div',{style:'display:grid;gap:8px'},
+      el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},
         el('button',{textContent:'Sync now',onclick:()=>sync(true)}),
-        el('button',{textContent:'Disconnect this device',onclick:()=>{syncCfg=null;syncErr='';gTok=null;gNeed=false;try{localStorage.removeItem(SYNC_KEY);localStorage.removeItem('ironlog-gtok')}catch(e){}render()}})),
+        el('button',{textContent:'Disconnect',ariaLabel:'Disconnect this device',onclick:()=>{syncCfg=null;syncErr='';gTok=null;gNeed=false;try{localStorage.removeItem(SYNC_KEY);localStorage.removeItem('ironlog-gtok')}catch(e){}render()}})),
       el('p',{className:'mute',textContent:'Disconnecting keeps everything on this device and stops syncing.'})];
   }
   const seg=el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},
@@ -370,7 +372,7 @@ function syncCard(){
     }});
     return[el('h2',{textContent:'Cloud sync'}),seg,msg,
       el('div',{style:'display:grid;gap:8px'},cid,go),
-      el('p',{className:'mute',textContent:'You create the client ID once in Google Cloud Console (Drive API on, Web application, this site as the allowed origin).'})];
+      hint('You create the client ID once in Google Cloud Console (Drive API on, Web application, this site as the allowed origin).')];
   }
   msg.textContent='Keep one log on every device. Your data goes to a private GitHub repository that you own.';
   const repo=el('input',{id:'srepo',placeholder:'your-name/ironlog-data',autocapitalize:'off',autocomplete:'off',spellcheck:false,ariaLabel:'GitHub repository'});
@@ -386,7 +388,7 @@ function syncCard(){
   }});
   return[el('h2',{textContent:'Cloud sync'}),seg,msg,
     el('div',{style:'display:grid;gap:8px'},repo,tok,go),
-    el('p',{className:'mute',textContent:'Create a private repo, then a fine-grained token on GitHub (Settings, Developer settings) with Contents read and write for that repo only.'})];
+    hint('Create a private repo, then a fine-grained token on GitHub (Settings, Developer settings) with Contents read and write for that repo only.')];
 }
 
 window.__linked=ok=>{backupMsg=ok?'':'Auto backup was not set up.';if(ok)runAuto();render()};
@@ -539,7 +541,7 @@ function undoScan(){
 function scanCard(){
   if(!sample)return el('span',{hidden:true});
   const input=el('input',{type:'file',accept:'image/*',multiple:true,id:'scan',hidden:true,onchange:()=>input.files.length&&scan([...input.files])});
-  const card=el('div',{className:'card'},el('button',{className:'primary',textContent:scanning?'Reading…':'Add scale screenshot',disabled:!ready||scanning,onclick:()=>input.click()}),input);
+  const card=el('div',{className:'card'},el('button',{className:Object.keys(data).some(k=>k.startsWith('bw-'))?'':'primary',textContent:scanning?'Reading…':'Add scale screenshot',disabled:!ready||scanning,onclick:()=>input.click()}),input);
   if(scanMsg)card.append(el('p',{className:'mute',textContent:scanMsg}));
   if(undo&&!scanning)card.append(el('button',{textContent:'Undo',onclick:undoScan}));
   return card;
@@ -585,12 +587,10 @@ function viewWeight(){
   const kg=el('input',{type:'number',step:'0.1',inputMode:'decimal',placeholder:'kg',id:'bwk',ariaLabel:'Body weight in kg',style:'width:100px'});
   const out=[scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
   if(!pts.length){out.push(el('p',{className:'mute',textContent:'Add your first weigh-in to start the chart.'}));return out}
-  out.push(...statsCard());
-  out.push(goalCard(pts));
+  const statsEls=statsCard(),goalEl=goalCard(pts);
   const every=pts;
   if(range){const c=new Date(every[every.length-1].d+'T00:00');c.setMonth(c.getMonth()-range);const from=iso(c);pts=every.filter(p=>p.d>=from)}
   const ranges=el('div',{className:'chips'},...[[1,'1M'],[3,'3M'],[6,'6M'],[0,'All']].map(([m,l])=>{const b=el('button',{textContent:l,onclick:()=>{range=m;render()}});b.setAttribute('aria-pressed',range===m);return b}));
-  out.push(ranges);
   const end=pts[pts.length-1],diff=end.kg-pts[0].kg;
   const card=el('div',{className:'card'},el('div',{},el('span',{className:'num',textContent:end.kg.toFixed(1)}),' kg'),el('p',{className:'mute',textContent:(diff>=0?'+':'')+diff.toFixed(1)+' kg since '+pts[0].d}));
   const t=p=>Date.parse(p.d),lo=Math.floor(Math.min(...pts.map(p=>p.kg))-1),hi=Math.ceil(Math.max(...pts.map(p=>p.kg))+1);
@@ -614,7 +614,8 @@ function viewWeight(){
   add('circle',{cx:tip[0],cy:tip[1],r:8,style:'fill:var(--accent);opacity:.22'});
   add('circle',{cx:tip[0],cy:tip[1],r:4,style:'fill:var(--accent)'});
   add('text',{x:36,y:172},pts[0].d);if(pts.length>1)add('text',{x:348,y:172,'text-anchor':'end'},end.d);
-  card.append(svg);out.push(card,...readingList(every));return out;
+  card.append(ranges,svg);
+  return[card,goalEl,out[1],out[0],...statsEls,...readingList(every)];
 }
 
 function csvRows(t){
@@ -679,7 +680,7 @@ async function importFile(file){
 }
 function importCard(){
   const input=el('input',{type:'file',accept:'.json,.csv',id:'csv',hidden:true,onchange:()=>input.files[0]&&importFile(input.files[0])});
-  return el('div',{style:'display:grid;gap:8px'},el('button',{textContent:'Restore or import',disabled:!ready,onclick:()=>input.click()}),input,...(imported?[el('p',{className:'mute',textContent:imported})]:[]));
+  return[el('button',{textContent:'Restore or import',disabled:!ready,onclick:()=>input.click()}),input];
 }
 function readBackup(text){
   const out={};
@@ -724,15 +725,17 @@ function viewProfile(){
     ...avatar(name),field,
     el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:8px'},stat(work,'workouts'),stat(w.length,'weigh-ins'),stat(w.length?data[w[w.length-1]].kg:'–','kg now')),
     ...syncCard(),
-    el('h2',{textContent:'Backup'}),
+    el('h2',{textContent:'Backup and export'}),
     el('p',{className:'mute',textContent:daysSinceBackup()===null?'No backup yet.':'Last backup: '+(daysSinceBackup()===0?'today':daysSinceBackup()+' days ago')+'.'}),
     ...(window.Android?.pickBackup?[
       el('p',{className:'mute',textContent:autoOn()?'Auto backup is on. The file updates after each change.':'Turn on auto backup and save the file in Google Drive.'}),
       el('button',{className:autoOn()?'':'primary',textContent:autoOn()?'Turn off auto backup':'Turn on auto backup',disabled:!ready,onclick:()=>{if(autoOn()){Android.stopAuto();render()}else Android.pickBackup('iron-log-auto-backup.json')}})]:[]),
     ...(backupMsg?[el('p',{className:'mute',textContent:backupMsg})]:[]),
-    ...(downloads?[el('button',{textContent:'Back up now',disabled:!ready,onclick:backup})]:[]),
-    importCard(),
-    el('h2',{textContent:'Spreadsheet export'}),exportCard()];
+    el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},
+      ...(downloads?[el('button',{textContent:'Back up now',disabled:!ready,onclick:backup})]:[]),
+      ...importCard()),
+    ...(imported?[el('p',{className:'mute',textContent:imported})]:[]),
+    exportCard()];
 }
 
 let downloads=null,exportMsg='';
