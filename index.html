@@ -569,11 +569,11 @@ function readingList(pts){
 }
 
 let range=0;
-function goalCard(pts){
+function goalCard(pts,edit=true){
   const g=data.goal,now=pts[pts.length-1].kg;
   const input=el('input',{type:'number',step:'0.1',inputMode:'decimal',id:'goal',placeholder:'kg',value:g?.kg??'',ariaLabel:'Goal weight in kg',style:'width:100px'});
   const set=el('button',{textContent:g?'Update':'Set goal',onclick:()=>{const v=+input.value;if(v>20&&v<300){save('goal',{kg:v,from:g?.kg===v?g.from:now});render()}else if(!input.value&&g){remove('goal');render()}else input.focus()}});
-  const card=el('div',{className:'card'},el('h2',{textContent:'Goal weight'}),el('div',{className:'between'},input,set));
+  const card=el('div',{className:'card'},el('h2',{textContent:'Goal weight'}),...(edit?[el('div',{className:'between'},input,set)]:[]));
   if(g){
     const left=g.kg-now,span=g.kg-g.from;
     const done=Math.abs(left)<0.05||(span&&left*span<=0)?1:span?Math.max(0,Math.min(1,(now-g.from)/span)):0;
@@ -587,7 +587,7 @@ function viewWeight(){
   const kg=el('input',{type:'number',step:'0.1',inputMode:'decimal',placeholder:'kg',id:'bwk',ariaLabel:'Body weight in kg',style:'width:100px'});
   const out=[scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
   if(!pts.length){out.push(el('p',{className:'mute',textContent:'Add your first weigh-in to start the chart.'}));return out}
-  const statsEls=statsCard(),goalEl=goalCard(pts);
+  const statsEls=statsCard(),goalEl=data.goal?[goalCard(pts,false)]:[];
   const every=pts;
   if(range){const c=new Date(every[every.length-1].d+'T00:00');c.setMonth(c.getMonth()-range);const from=iso(c);pts=every.filter(p=>p.d>=from)}
   const ranges=el('div',{className:'chips'},...[[1,'1M'],[3,'3M'],[6,'6M'],[0,'All']].map(([m,l])=>{const b=el('button',{textContent:l,onclick:()=>{range=m;render()}});b.setAttribute('aria-pressed',range===m);return b}));
@@ -615,7 +615,7 @@ function viewWeight(){
   add('circle',{cx:tip[0],cy:tip[1],r:4,style:'fill:var(--accent)'});
   add('text',{x:36,y:172},pts[0].d);if(pts.length>1)add('text',{x:348,y:172,'text-anchor':'end'},end.d);
   card.append(ranges,svg);
-  return[card,goalEl,out[1],out[0],...statsEls,...readingList(every)];
+  return[card,...goalEl,out[1],out[0],...statsEls,...readingList(every)];
 }
 
 function csvRows(t){
@@ -724,6 +724,7 @@ function viewProfile(){
   return[
     ...avatar(name),field,
     el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:8px'},stat(work,'workouts'),stat(w.length,'weigh-ins'),stat(w.length?data[w[w.length-1]].kg:'–','kg now')),
+    ...(w.length?[goalCard(w.map(k=>({d:k.slice(3),kg:data[k].kg})).filter(q=>q.kg>0))]:[]),
     ...syncCard(),
     el('h2',{textContent:'Backup and export'}),
     el('p',{className:'mute',textContent:daysSinceBackup()===null?'No backup yet.':'Last backup: '+(daysSinceBackup()===0?'today':daysSinceBackup()+' days ago')+'.'}),
