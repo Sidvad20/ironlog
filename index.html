@@ -175,6 +175,8 @@ const sessions=()=>Object.keys(data).filter(k=>k.startsWith('w-')).sort().revers
 const last=(name,before)=>sessions().find(s=>s.date<before&&s.ex?.[name])?.ex[name];
 
 const queue={};
+// The Android app hands over finished scale weigh-ins here: [{d:'YYYY-MM-DD',v:{kg,bmi,fat,...}}]. Returns how many were saved, or -1 if not ready yet.
+window.__scale=list=>{if(!ready)return -1;let n=0;for(const r of list){const k='bw-'+r.d;save(k,{...data[k],...r.v});n++}if(n){tab='Weight';render();scrollTo(0,0)}return n};
 function save(key,val){
   data[key]=val;
   if(col){
@@ -270,6 +272,8 @@ try{const g=JSON.parse(localStorage.getItem('ironlog-gtok'));if(g?.t&&g.e>Date.n
 function gisLoad(){return new Promise((ok,no)=>{if(window.google?.accounts?.oauth2)return ok();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.onload=ok;sc.onerror=()=>no(new Error('gsi'));document.head.append(sc)})}
 function gToken(interactive){
   if(gTok&&Date.now()<gExp-60000)return Promise.resolve(gTok);
+  // Inside the Android app Google blocks sign-in pop-ups, so the app gets the token natively.
+  if(window.Android?.driveToken)return new Promise((ok,no)=>{window.__gtok=(t,secs)=>{if(t){gTok=t;gExp=Date.now()+(secs||3300)*1000;gNeed=false;store('ironlog-gtok',JSON.stringify({t:gTok,e:gExp}));ok(gTok)}else{gNeed=true;no({needAuth:true})}};Android.driveToken(!!interactive)});
   const go=()=>new Promise((ok,no)=>{
     const tc=google.accounts.oauth2.initTokenClient({client_id:syncCfg.clientId,scope:GSCOPE,
       callback:r=>{if(r.error||!r.access_token){gNeed=true;return no({needAuth:true})}gTok=r.access_token;gExp=Date.now()+(r.expires_in||3600)*1000;gNeed=false;store('ironlog-gtok',JSON.stringify({t:gTok,e:gExp}));ok(gTok)},
@@ -585,7 +589,7 @@ function viewWeight(){
   let pts=Object.keys(data).filter(k=>k.startsWith('bw-')).sort().map(k=>({d:k.slice(3),kg:data[k].kg})).filter(p=>p.kg>0);
   const date=el('input',{type:'date',value:iso(new Date()),max:iso(new Date()),id:'bwd',ariaLabel:'Date'});
   const kg=el('input',{type:'number',step:'0.1',inputMode:'decimal',placeholder:'kg',id:'bwk',ariaLabel:'Body weight in kg',style:'width:100px'});
-  const out=[scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
+  const out=[scanCard(),...(window.Android?.openScale?[el('button',{className:'primary',textContent:'Weigh on scale',disabled:!ready,onclick:()=>Android.openScale()})]:[]),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
   if(!pts.length){out.push(el('p',{className:'mute',textContent:'Add your first weigh-in to start the chart.'}));return out}
   const statsEls=statsCard(),goalEl=data.goal?[goalCard(pts,false)]:[];
   const every=pts;
