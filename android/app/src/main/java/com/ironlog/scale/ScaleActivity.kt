@@ -38,7 +38,7 @@ import com.ironlog.scale.ui.SettingsScreen
 import com.ironlog.scale.ui.WeighScreen
 import kotlinx.coroutines.launch
 
-/** The scale screen, opened from Iron Log's Weight tab. Finished weigh-ins go back to Iron Log. */
+/** Scale details (profile, pairing, Health Connect, Bluetooth log), opened from the Scale card on Iron Log's Weight tab. */
 class ScaleActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
@@ -70,7 +70,7 @@ class ScaleActivity : ComponentActivity() {
     private fun App() {
         val ui by vm.ui.collectAsStateWithLifecycle()
         val scale by vm.scale.state.collectAsStateWithLifecycle()
-        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var tab by rememberSaveable { mutableIntStateOf(1) }
         val scope = rememberCoroutineScope()
 
         val bleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {

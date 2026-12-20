@@ -18,6 +18,17 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.ironlog.scale.ble.Phase
+import com.ironlog.scale.ui.MainViewModel
 import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -41,6 +52,27 @@ import org.json.JSONObject
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var store: Store
+    private val vm: MainViewModel by viewModels()
+
+    private val blePermissions: Array<String>
+        get() = if (Build.VERSION.SDK_INT >= 31)
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    private fun hasBle() = blePermissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+
+    private val bleLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (hasBle()) vm.scale.start()
+        pushScale()
+    }
+
+    private val enableBluetooth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (hasBle()) vm.scale.start()
+    }
+
+    private val hcLauncher = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+        lifecycleScope.launch { vm.refreshHealth(); vm.syncAll(); pushScale() }
+    }
     private var pageReady = false
     private val prefs by lazy { getSharedPreferences("ironlog-app", MODE_PRIVATE) }
 
@@ -76,10 +108,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private val driveConsent = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        val token = runCatching {
-            Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data).accessToken
-        }.getOrNull()
-        giveToken(token)
+        val result = runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data) }
+        val token = result.getOrNull()?.accessToken
+        if (token != null) giveToken(token)
+        else giveToken(null, result.exceptionOrNull()?.let(::reason) ?: "Google sign-in was cancelled. Tap the button to try again.")
     }
 
     // ---------------------------------------------------------------- setup
@@ -110,6 +142,8 @@ class MainActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     pageReady = true
+                    lastPushed = ""
+                    pushScale()
                     deliverScale()
                 }
             }
@@ -137,6 +171,14 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         if (web.url == null) web.loadUrl(START)
 
+        // Live scale state goes to the Weight tab; finished weigh-ins go into Iron Log.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { vm.scale.state.collect { pushScale() } }
+                launch { vm.ui.collect { pushScale(); deliverScale() } }
+            }
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("!!(window.__back&&window.__back())") { handled ->
@@ -153,7 +195,61 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The scale is listened for whenever Iron Log is open, so stepping on it is all it takes.
+        if (hasBle()) vm.scale.start()
+        vm.refresh()
+        lifecycleScope.launch { vm.refreshHealth() }
         deliverScale()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        vm.scale.stop()
+    }
+
+    private fun scaleJson(): String {
+        val st = vm.scale.state.value
+        val ui = vm.ui.value
+        val live = st.live?.takeIf { it.weightKg > 0 }
+        val on = hasBle() && st.error == null
+        val status = when {
+            !hasBle() -> "Turn on the scale to weigh in from here. It needs Bluetooth (nearby devices) access."
+            st.error != null -> st.error
+            st.phase == Phase.CONNECTING -> "Connecting to the scale…"
+            st.phase == Phase.CONNECTED && live?.stable != true -> "Connected. Stay on the scale until it finishes."
+            ui.boundMac == null -> "Step on the scale to pair it."
+            live != null && !live.stable -> "Measuring… stand still, barefoot for body fat."
+            live != null && live.stable && ui.latest != null && System.currentTimeMillis() - ui.latest.timeMs < 60_000 ->
+                "Saved." + if (ui.latest.fatPct != null) " Body fat ${"%.1f".format(ui.latest.fatPct)} %." else
+                    if (ui.heightCm > 0) " No body fat this time: stand barefoot on the metal pads." else ""
+            st.phase == Phase.SCANNING -> "Step on the scale."
+            else -> "The scale is paused."
+        }
+        val hc = when {
+            ui.hcStatus != HealthConnectClient.SDK_AVAILABLE -> "none"
+            !ui.hcGranted -> "ask"
+            else -> "ok"
+        }
+        return JSONObject()
+            .put("on", on)
+            .put("paired", ui.boundMac != null)
+            .put("kg", live?.weightKg ?: 0.0)
+            .put("stable", live?.stable == true)
+            .put("status", status)
+            .put("profile", if (ui.heightCm > 0) JSONObject().put("h", ui.heightCm).put("y", ui.birthYear).put("male", ui.male) else JSONObject.NULL)
+            .put("hc", hc)
+            .put("hcMsg", if (ui.saveToHc && hc == "ok") ui.hcMsg else "")
+            .put("ask", st.error?.contains("off") == true)
+            .toString()
+    }
+
+    private var lastPushed = ""
+    private fun pushScale() {
+        if (!pageReady) return
+        val j = scaleJson()
+        if (j == lastPushed) return
+        lastPushed = j
+        web.evaluateJavascript("window.__scaleLive&&window.__scaleLive($j)", null)
     }
 
     private fun js(code: String) = runOnUiThread { web.evaluateJavascript(code, null) }
@@ -184,13 +280,26 @@ class MainActivity : ComponentActivity() {
     private var lastToken: String? = null
     private var lastTokenAt = 0L
 
-    private fun giveToken(token: String?) {
+    private fun giveToken(token: String?, why: String = "") {
         if (token != null) {
             lastToken = token
             lastTokenAt = System.currentTimeMillis()
         }
         val t = token?.let { JSONObject.quote(it) } ?: "null"
-        js("window.__gtok&&window.__gtok($t,3300)")
+        js("window.__gtok&&window.__gtok($t,3300,${JSONObject.quote(why)})")
+    }
+
+    /** Turns Google's error into something Iron Log can show. */
+    private fun reason(e: Throwable): String {
+        val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
+        return when (code) {
+            // DEVELOPER_ERROR: no Android OAuth client matches this app's package and signing key.
+            10 -> "Google doesn't know this app yet. In Google Cloud, open the project of your client ID, add an " +
+                "OAuth client of type Android with package com.ironlog.scale and SHA-1 $SHA1, then try again in a few minutes."
+            7 -> "No internet connection. Try again when you're online."
+            16, 12501 -> "Google sign-in was cancelled. Tap the button to try again."
+            else -> "Google sign-in failed" + (code?.let { " (code $it)" } ?: "") + ": " + (e.message ?: "unknown error")
+        }
     }
 
     private fun driveToken(interactive: Boolean) = lifecycleScope.launch {
@@ -205,10 +314,10 @@ class MainActivity : ComponentActivity() {
                 is IronLog.Auth.Token -> giveToken(a.token)
                 is IronLog.Auth.NeedsConsent ->
                     if (interactive) driveConsent.launch(IntentSenderRequest.Builder(a.intent.intentSender).build())
-                    else giveToken(null)
+                    else giveToken(null, "Google sign-in expired. Tap Sync now to sign in again.")
             }
         } catch (e: Exception) {
-            giveToken(null)
+            giveToken(null, reason(e))
         }
     }
 
@@ -250,10 +359,28 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun openScale() = runOnUiThread {
             startActivity(Intent(this@MainActivity, ScaleActivity::class.java))
         }
+
+        @JavascriptInterface fun scaleState(): String = scaleJson()
+
+        @JavascriptInterface fun scaleStart() = runOnUiThread {
+            when {
+                !hasBle() -> bleLauncher.launch(blePermissions)
+                vm.scale.state.value.error?.contains("off") == true ->
+                    runCatching { enableBluetooth.launch(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+                else -> { vm.scale.stop(); vm.scale.start() }
+            }
+        }
+
+        @JavascriptInterface fun setScaleProfile(heightCm: Int, birthYear: Int, male: Boolean) = runOnUiThread {
+            vm.saveProfile(heightCm, birthYear, male)
+        }
+
+        @JavascriptInterface fun healthConnect() = runOnUiThread { hcLauncher.launch(vm.health.permissions) }
     }
 
     companion object {
         const val HOST = "appassets.androidplatform.net"
         const val START = "https://$HOST/assets/web/index.html"
+        const val SHA1 = "EF:76:C3:92:D4:87:80:83:DE:59:43:28:C5:52:94:B0:98:79:AC:4C"
     }
 }
