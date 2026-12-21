@@ -554,6 +554,32 @@ function scanCard(){
   if(undo&&!scanning)card.append(el('button',{textContent:'Undo',onclick:undoScan}));
   return card;
 }
+/* ---- Apple Health (iPhone): a Shortcut called "Iron Log to Health" logs the weigh-in.
+   The page can't write to Health itself, so it opens the Shortcut with the reading as text,
+   and the Shortcut comes back here with ?health=<date> when it has saved. ---- */
+const HEALTH_SC='Iron Log to Health';
+const onIPhone=!window.Android&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const healthSent=()=>{try{return JSON.parse(localStorage.getItem('ironlog-health'))||{}}catch(e){return{}}};
+(()=>{const q=new URLSearchParams(location.search),d=q.get('health');if(!d)return;
+  if(/^\d{4}-\d\d-\d\d$/.test(d)){const m=healthSent();m[d]=Date.now();localStorage.setItem('ironlog-health',JSON.stringify(m));tab='Weight'}
+  history.replaceState(null,'',location.pathname)})();
+function toHealth(d){const u=healthUrl(d);if(u)location.href=u}
+function healthUrl(d){
+  const r=data['bw-'+d];if(!r?.kg)return null;
+  const lbm=r.lbm??(r.fat!=null?Math.round(r.kg*(1-r.fat/100)*10)/10:null);
+  const hm=d===iso(new Date())?new Date().toTimeString().slice(0,5):'08:00';
+  const payload=JSON.stringify({date:d+' '+hm,kg:+r.kg,fat:r.fat??'',lbm:lbm??'',bmi:r.bmi??''});
+  const back=location.origin+location.pathname+'?health='+d;
+  return'shortcuts://x-callback-url/run-shortcut?name='+encodeURIComponent(HEALTH_SC)+'&input=text&text='+encodeURIComponent(payload)+'&x-success='+encodeURIComponent(back);
+}
+function healthCard(pts){
+  if(!onIPhone||!pts.length)return[];
+  const d=pts[pts.length-1].d,sent=healthSent()[d];
+  return[el('div',{className:'card'},el('h2',{textContent:'Apple Health'}),
+    el('p',{className:'mute',textContent:sent?'The '+d+' weigh-in is in Apple Health.':'Log your latest weigh-in ('+d+') to Apple Health: weight, body fat, lean mass and BMI.'}),
+    el('button',{className:sent?'':'primary',textContent:sent?'Send again':'Save to Apple Health',onclick:()=>toHealth(d)}),
+    el('p',{className:'mute',style:'font-size:12px',textContent:'Needs the “'+HEALTH_SC+'” Shortcut on this iPhone (one-time setup).'}))];
+}
 function statsCard(){
   const k=Object.keys(data).filter(k=>k.startsWith('bw-')&&Object.keys(data[k]).length>1).sort().pop();
   if(!k)return[];
@@ -619,7 +645,8 @@ function readingList(pts){
       if(del.textContent==='Delete'){del.textContent='Tap again to delete';return}
       remove('bw-'+p.d);undo=null;scanMsg='';render();
     }});
-    return el('details',{className:'card'},row,body,el('div',{style:'margin-top:10px;text-align:right'},del));
+    const ah=onIPhone?[el('button',{textContent:healthSent()[p.d]?'In Apple Health ✓':'Apple Health',onclick:()=>toHealth(p.d)}),' ']:[];
+    return el('details',{className:'card'},row,body,el('div',{style:'margin-top:10px;text-align:right'},...ah,del));
   }).reverse()];
 }
 
@@ -815,7 +842,7 @@ function viewWeight(){
   svg.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(Math.max(0,Math.min(P.length-1,(cur<0?P.length-1:cur)+(e.key==='ArrowLeft'?-1:1))))}else if(e.key==='Escape')show(-1)});
   svg.addEventListener('blur',()=>show(-1));
   card.append(metrics,svg,ranges);
-  return[card,...statsEls,...goalEl,addCard,scanCard(),...readingList(every)];
+  return[card,...statsEls,...healthCard(every),...goalEl,addCard,scanCard(),...readingList(every)];
 }
 
 function csvRows(t){
