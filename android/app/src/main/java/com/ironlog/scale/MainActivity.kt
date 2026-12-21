@@ -162,12 +162,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Keep the page clear of the status and navigation bars.
-        ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            v.updatePadding(top = bars.top, bottom = bars.bottom)
-            insets
+        // A WebView ignores its own padding, so it sits in a frame that keeps it clear of the
+        // status bar, the camera cut-out, the navigation bar and the keyboard.
+        val frame = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(web, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
-        setContentView(web)
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(frame)
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         if (web.url == null) web.loadUrl(START)
 
