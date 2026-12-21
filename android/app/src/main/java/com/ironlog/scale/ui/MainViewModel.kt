@@ -86,6 +86,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun forgetScale() {
         store.boundMac = null
         store.boundFamily = null
+        scale.restart()
+        refresh()
+    }
+
+    /** Pair with another scale that was seen nearby. */
+    fun useScale(mac: String) {
+        store.boundMac = mac
+        store.boundFamily = null
+        scale.restart()
         refresh()
     }
 
