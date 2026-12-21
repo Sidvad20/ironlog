@@ -556,7 +556,7 @@ function statsCard(){
   if(!k)return[];
   const r=data[k],fmt=new Date(k.slice(3)+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'});
   return[el('div',{className:'card'},el('h2',{textContent:'Body stats · '+fmt}),...compRing(r),statGrid(r,null),
-    el('p',{className:'mute',style:'font-size:12px',textContent:'Colours use general adult ranges'+(sexKnown()?'':'  (save height, birth year and sex on the Android app's Scale card for exact ones)')+'. They are a guide, not medical advice.'}))];
+    el('p',{className:'mute',style:'font-size:12px',textContent:'Colours use general adult ranges'+(sexKnown()?'':' (save height, birth year and sex on the Android app’s Scale card for exact ones)')+'. They are a guide, not medical advice.'}))];
 }
 /* Healthy ranges: green good, amber watch, red high. null = no judgement. */
 const sexKnown=()=>typeof (data.profile?.male??scale?.profile?.male)==='boolean';
