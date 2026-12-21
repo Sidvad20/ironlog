@@ -175,6 +175,8 @@ const sessions=()=>Object.keys(data).filter(k=>k.startsWith('w-')).sort().revers
 const last=(name,before)=>sessions().find(s=>s.date<before&&s.ex?.[name])?.ex[name];
 
 const queue={};
+// The Android app hands over finished scale weigh-ins here: [{d:'YYYY-MM-DD',v:{kg,bmi,fat,...}}]. Returns how many were saved, or -1 if not ready yet.
+window.__scale=list=>{if(!ready)return -1;let n=0;for(const r of list){const k='bw-'+r.d;save(k,{...data[k],...r.v});n++}if(n){tab='Weight';render();scrollTo(0,0)}return n};
 function save(key,val){
   data[key]=val;
   if(col){
@@ -236,7 +238,7 @@ function syncLine(){
 }
 const why=e=>{
   const drive=syncCfg?.kind==='drive';
-  if(e?.needAuth)return 'Google sign-in expired. Tap Sync now to sign in again.';
+  if(e?.needAuth)return e.msg||'Google sign-in expired. Tap Sync now to sign in again.';
   if(e instanceof Response){
     if(drive){
       if(e.status===401){gNeed=true;gTok=null;return 'Google sign-in expired. Tap Sync now to sign in again.'}
@@ -270,6 +272,8 @@ try{const g=JSON.parse(localStorage.getItem('ironlog-gtok'));if(g?.t&&g.e>Date.n
 function gisLoad(){return new Promise((ok,no)=>{if(window.google?.accounts?.oauth2)return ok();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.onload=ok;sc.onerror=()=>no(new Error('gsi'));document.head.append(sc)})}
 function gToken(interactive){
   if(gTok&&Date.now()<gExp-60000)return Promise.resolve(gTok);
+  // Inside the Android app Google blocks sign-in pop-ups, so the app gets the token natively.
+  if(window.Android?.driveToken)return new Promise((ok,no)=>{window.__gtok=(t,secs,why)=>{if(t){gTok=t;gExp=Date.now()+(secs||3300)*1000;gNeed=false;store('ironlog-gtok',JSON.stringify({t:gTok,e:gExp}));ok(gTok)}else{gNeed=true;no({needAuth:true,msg:why||''})}};Android.driveToken(!!interactive)});
   const go=()=>new Promise((ok,no)=>{
     const tc=google.accounts.oauth2.initTokenClient({client_id:syncCfg.clientId,scope:GSCOPE,
       callback:r=>{if(r.error||!r.access_token){gNeed=true;return no({needAuth:true})}gTok=r.access_token;gExp=Date.now()+(r.expires_in||3600)*1000;gNeed=false;store('ironlog-gtok',JSON.stringify({t:gTok,e:gExp}));ok(gTok)},
@@ -368,7 +372,7 @@ function syncCard(){
       syncCfg={kind:'drive',clientId:v};gNeed=false;
       const ok=await sync(true);
       if(ok){store(SYNC_KEY,JSON.stringify(syncCfg));render()}
-      else{const e=syncErr;syncCfg=null;syncErr='';msg.textContent=/sign-in/.test(e)?'Google sign-in was closed or blocked. Allow pop-ups for this site and try again.':(e||'Could not connect.');go.disabled=false}
+      else{const e=syncErr;syncCfg=null;syncErr='';msg.textContent=/sign-in/.test(e)&&!window.Android?.driveToken?'Google sign-in was closed or blocked. Allow pop-ups for this site and try again.':(e||'Could not connect.');go.disabled=false}
     }});
     return[el('h2',{textContent:'Cloud sync'}),seg,msg,
       el('div',{style:'display:grid;gap:8px'},cid,go),
@@ -581,11 +585,46 @@ function goalCard(pts,edit=true){
   }
   return card;
 }
+/* ---- Bluetooth scale (Android app only) ----
+   The app reads the scale natively and sends its state here through window.__scaleLive.
+   A finished weigh-in arrives through window.__scale and is saved like any other weigh-in. */
+let scale=null;
+try{if(window.Android?.scaleState)scale=JSON.parse(Android.scaleState())}catch(e){}
+const scaleShape=s=>s?[s.on,s.paired,!!s.profile,s.hc,s.ask].join():'';
+window.__scaleLive=s=>{
+  const before=scaleShape(scale);scale=s;
+  const k=document.getElementById('scalekg'),m=document.getElementById('scalemsg');
+  if(k){k.textContent=s.kg?s.kg.toFixed(1):'–';k.style.color=s.stable?'var(--accent)':''}
+  if(m)m.textContent=s.status;
+  if(before!==scaleShape(s)&&tab==='Weight'&&!document.activeElement?.matches('input,textarea,select'))render();
+};
+function scaleCard(){
+  if(!scale)return[];
+  const s=scale,card=el('div',{className:'card'});
+  card.append(el('div',{className:'between'},el('h2',{textContent:'Scale'}),
+    el('button',{textContent:'Details',ariaLabel:'Scale details and Bluetooth log',onclick:()=>Android.openScale()})));
+  card.append(el('div',{},el('span',{className:'num',id:'scalekg',textContent:s.kg?s.kg.toFixed(1):'–',style:s.stable?'color:var(--accent)':''}),' kg'));
+  card.append(el('p',{className:'mute',id:'scalemsg',textContent:s.status}));
+  if(!s.on)card.append(el('button',{className:'primary',textContent:'Turn on scale',onclick:()=>Android.scaleStart()}));
+  if(!s.profile){
+    const h=el('input',{type:'number',inputMode:'numeric',placeholder:'Height, cm',ariaLabel:'Height in cm'});
+    const y=el('input',{type:'number',inputMode:'numeric',placeholder:'Birth year',ariaLabel:'Birth year'});
+    let male=true;
+    const sex=el('div',{className:'chips'},...[['Male',true],['Female',false]].map(([l,v])=>{const b=el('button',{textContent:l,onclick:()=>{male=v;for(const x of sex.children)x.setAttribute('aria-pressed',x===b)}});b.setAttribute('aria-pressed',v);return b}));
+    card.append(el('p',{className:'mute',textContent:'For body fat, muscle and the other stats, the scale needs your height, birth year and sex.'}),
+      el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},h,y),sex,
+      el('button',{className:'primary',textContent:'Save',onclick:()=>{const hv=+h.value,yv=+y.value,now=new Date().getFullYear();if(hv>=90&&hv<=230&&yv>=now-99&&yv<=now-6)Android.setScaleProfile(hv,yv,male);else(hv>=90&&hv<=230?y:h).focus()}}));
+  }
+  if(s.hc==='ask')card.append(el('button',{textContent:'Also save to Health Connect',onclick:()=>Android.healthConnect()}));
+  if(s.hcMsg)card.append(el('p',{className:'mute',textContent:s.hcMsg}));
+  return[card];
+}
+
 function viewWeight(){
   let pts=Object.keys(data).filter(k=>k.startsWith('bw-')).sort().map(k=>({d:k.slice(3),kg:data[k].kg})).filter(p=>p.kg>0);
   const date=el('input',{type:'date',value:iso(new Date()),max:iso(new Date()),id:'bwd',ariaLabel:'Date'});
   const kg=el('input',{type:'number',step:'0.1',inputMode:'decimal',placeholder:'kg',id:'bwk',ariaLabel:'Body weight in kg',style:'width:100px'});
-  const out=[scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
+  const out=[...scaleCard(),scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
   if(!pts.length){out.push(el('p',{className:'mute',textContent:'Add your first weigh-in to start the chart.'}));return out}
   const statsEls=statsCard(),goalEl=data.goal?[goalCard(pts,false)]:[];
   const every=pts;

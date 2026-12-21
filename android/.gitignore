@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# The signing key is kept in the KEYSTORE_BASE64 repo secret, never in git.
+keystore/
+*.jks
