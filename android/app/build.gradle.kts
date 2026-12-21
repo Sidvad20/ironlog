@@ -51,8 +51,8 @@ android {
         applicationId = "com.ironlog.scale"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.3"
     }
 
     // Drive sync to Iron Log only works with the one signing key registered with Google (its SHA-1).
