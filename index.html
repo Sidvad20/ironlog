@@ -685,13 +685,13 @@ function btLink(s){
 const btSeen=s=>s.bt?.seen?'Last heard from '+ago(s.bt.seen)+'.':s.mac?'Not heard from yet this time. Step on it to wake it.':'';
 function btSection(s){
   const b=s.bt||{},[st,label]=btLink(s),wrap=el('div',{className:'bt'});
-  const row=(k,v,id)=>el('div',{className:'btrow'},el('span',{className:'mute',textContent:k}),el('span',{id:id||'',textContent:v}));
-  wrap.append(el('h3',{textContent:'Bluetooth'}),
-    row('Status',label),
+  const row=(k,v,id)=>el('div',{className:'btrow'},el('span',{className:'mute',textContent:k}),typeof v==='string'?el('span',{id:id||'',textContent:v}):v);
+  wrap.append(el('h3',{textContent:'Bluetooth'}),el('div',{className:'group'},
+    row('Status',el('span',{className:'pill '+st,textContent:label})),
     row('Phone Bluetooth',!b.perm?'Not allowed yet':b.radio?'On':'Off'),
     row('Paired scale',s.mac||'None yet'),
     ...(s.mac&&b.type?[row('Type',b.type)]:[]),
-    ...(s.mac?[row('Last heard',b.seen?ago(b.seen):'Not yet','btseen')]:[]));
+    ...(s.mac?[row('Last heard',b.seen?ago(b.seen):'Not yet','btseen')]:[])));
   const acts=el('div',{className:'btacts'});
   if(!b.perm||!b.radio||b.paused||!s.on)acts.append(el('button',{className:'primary',textContent:!b.perm?'Allow Nearby devices':!b.radio?'Turn on Bluetooth':'Connect',onclick:()=>Android.scaleStart()}));
   else{
@@ -710,7 +710,7 @@ function btSection(s){
 }
 function scaleCard(){
   if(!scale)return[];
-  const s=scale,card=el('div',{className:'card'});
+  const s=scale,card=el('div',{className:'card scalehero'});
   const[lk,lt]=btLink(s);
   card.append(el('div',{className:'between'},el('h2',{textContent:'Scale'}),el('button',{className:'pill '+lk,textContent:lt,ariaLabel:'Bluetooth: '+lt+'. Show Bluetooth settings',onclick:()=>document.getElementById('scaleset')?.scrollIntoView({behavior:'smooth',block:'start'})})));
   cancelAnimationFrame(kgAnim);const lastKg=Date.now()-savedAt<6000?data['bw-'+iso(new Date())]?.kg||0:0;shownKg=s.kg||lastKg;
@@ -719,6 +719,9 @@ function scaleCard(){
   live.append(el('div',{},el('span',{className:'num',id:'scalekg',textContent:shownKg?shownKg.toFixed(1):'–'}),el('span',{className:'mute',textContent:' kg'})));
   card.append(live);
   card.append(el('p',{className:'mute',id:'scalemsg',style:'text-align:center',textContent:s.status}));
+  const wk=Object.keys(data).filter(k=>k.startsWith('bw-')&&data[k].kg>0).sort(),lk2=wk[wk.length-1],lr=lk2&&data[lk2],pr=wk.length>1&&data[wk[wk.length-2]];
+  if(lr){const ago=Math.round((Date.parse(iso(new Date()))-Date.parse(lk2.slice(3)))/864e5),ch=pr?lr.kg-pr.kg:null,left=data.goal?.kg?lr.kg-data.goal.kg:null;
+    card.append(el('div',{className:'mini'},...[[ago===0?'Today':ago===1?'Yesterday':ago+' days ago','last weigh-in'],[ch!=null?(ch>0?'+':'')+ch.toFixed(1)+' kg':null,'since the one before'],[left!=null?Math.abs(left)<.05?'Reached':Math.abs(left).toFixed(1)+' kg':null,'to goal']].filter(x=>x[0]!=null).map(([v,l])=>el('div',{},el('b',{textContent:v}),el('span',{textContent:l})))))}
   if(!s.on)card.append(el('button',{className:'primary',textContent:s.ask?'Turn on Bluetooth':'Turn on scale',onclick:()=>Android.scaleStart()}));
   if(!s.profile)card.append(el('p',{className:'mute',textContent:'For body fat, muscle and the other stats, the scale needs your height, birth year and sex.'}),...profileForm(null,'Save'));
   if(s.hc==='ask'&&s.saveHc)card.append(el('button',{textContent:'Also save to Health Connect',onclick:()=>Android.healthConnect()}));
@@ -738,7 +741,7 @@ function scaleSettings(){
     if(s.saveHc&&s.hc==='ask')body.append(el('button',{className:'primary',textContent:'Allow Health Connect access',onclick:()=>Android.healthConnect()}));
   }
   const pre=el('pre',{id:'scalelog',hidden:!scaleLog,textContent:scaleLog?Android.scaleLog():'',style:'white-space:pre-wrap;font-size:11px;color:var(--mute);margin:0;max-height:260px;overflow:auto'});
-  body.append(el('button',{textContent:scaleLog?'Hide Bluetooth log':'Show Bluetooth log',onclick:()=>{scaleLog=!scaleLog;render()}}),pre);
+  body.append(el('button',{className:'linkish',textContent:scaleLog?'Hide Bluetooth log':'Show Bluetooth log',onclick:()=>{scaleLog=!scaleLog;render()}}),pre);
   return[el('div',{className:'card',id:'scaleset'},el('h2',{textContent:'Scale and Bluetooth'}),body)];
 }
 
@@ -920,7 +923,7 @@ function viewProfile(){
   const stat=(v,l)=>el('div',{className:'card',style:'text-align:center'},el('div',{style:'font:700 28px var(--serif);font-variant-numeric:lining-nums',textContent:v}),el('div',{className:'mute',textContent:l}));
   return[
     ...avatar(name),field,
-    el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:8px'},stat(work,'workouts'),stat(w.length,'weigh-ins'),stat(w.length?data[w[w.length-1]].kg:'–','kg now')),
+    el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:8px'},stat(work,'workouts'),stat(w.length,'weigh-ins'),stat(w.length?(+data[w[w.length-1]].kg).toFixed(1):'–','kg now')),
     ...(w.length?[goalCard(w.map(k=>({d:k.slice(3),kg:data[k].kg})).filter(q=>q.kg>0))]:[]),
     ...syncCard(),
     el('h2',{textContent:'Backup and export'}),
@@ -1162,6 +1165,28 @@ pre#scalelog{background:#0a0908;border-radius:10px;padding:8px}
 .btacts>:only-child{grid-column:1/-1}
 .card button.danger{color:var(--bad)}
 @media (prefers-reduced-motion:reduce){.pill.busy::before{animation:none}}
+/* ---- S23 Ultra pass (384pt wide): Scale tab hero, tighter legend, grouped settings ---- */
+.scalehero{position:relative;overflow:hidden;padding-bottom:18px!important;background:radial-gradient(70% 55% at 50% 52%,rgba(216,192,140,.13),transparent 70%),var(--card)!important}
+.scalehero .live{width:min(232px,64vw);height:min(232px,64vw);margin-block:10px 4px}
+.scalehero .live .num{font-size:76px}
+.scalehero #scalemsg{font-size:15px;color:var(--fg);opacity:.8}
+.scalehero .mini{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin-top:2px}
+.scalehero .mini div{display:grid;justify-items:center;gap:0}
+.scalehero .mini b{font:700 20px var(--head);font-variant-numeric:tabular-nums}
+.scalehero .mini span{font-size:12px;color:var(--mute);letter-spacing:.04em}
+.compwrap{grid-template-columns:minmax(108px,124px) 1fr;gap:14px}
+.legend{font-size:13.5px;gap:7px}
+.legend>div{grid-template-columns:9px 1fr auto 32px;gap:7px}
+.legend b,.legend span{white-space:nowrap}
+#scaleset{gap:6px}
+#scaleset .chips{justify-content:flex-start}
+#scaleset h3{margin-top:14px}
+.group{background:#1a1815;border-radius:14px;padding:2px 12px;display:grid}
+.group .btrow{border-bottom:1px solid #26221b;padding:10px 0;min-height:44px}
+.group .btrow:last-child{border-bottom:0}
+.group .pill{min-height:26px;font-size:12px;padding:2px 10px 2px 8px}
+.card button.linkish{background:none!important;color:var(--mute);font-weight:500;font-size:14px;min-height:40px;text-decoration:underline;text-underline-offset:3px}
+@media (max-width:400px){.stats{gap:12px 8px}.stat .v{font-size:21px}}
 /* chart */
 .chips.metrics{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;margin-inline:-2px;padding:2px}
 .chips.metrics::-webkit-scrollbar{display:none}
