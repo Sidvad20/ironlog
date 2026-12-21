@@ -176,7 +176,8 @@ const last=(name,before)=>sessions().find(s=>s.date<before&&s.ex?.[name])?.ex[na
 
 const queue={};
 // The Android app hands over finished scale weigh-ins here: [{d:'YYYY-MM-DD',v:{kg,bmi,fat,...}}]. Returns how many were saved, or -1 if not ready yet.
-window.__scale=list=>{if(!ready)return -1;let n=0;for(const r of list){const k='bw-'+r.d;save(k,{...data[k],...r.v});n++}if(n){tab='Weight';render();scrollTo(0,0)}return n};
+window.__scale=list=>{if(!ready)return -1;let n=0;for(const r of list){const k='bw-'+r.d;save(k,{...data[k],...r.v});n++}if(n){savedAt=Date.now();tab='Weight';render();scrollTo(0,0);setTimeout(()=>{const l=document.getElementById('scalelive');if(l&&Date.now()-savedAt>=5900)l.classList.remove('saved')},6000)}return n};
+let savedAt=0;
 function save(key,val){
   data[key]=val;
   if(col){
@@ -553,7 +554,54 @@ function scanCard(){
 function statsCard(){
   const k=Object.keys(data).filter(k=>k.startsWith('bw-')&&Object.keys(data[k]).length>1).sort().pop();
   if(!k)return[];
-  return[el('div',{className:'card'},el('h2',{textContent:'Body stats · '+k.slice(3)}),el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:10px'},...STATS.filter(([n])=>data[k][n]!=null).map(([n,label,unit])=>el('div',{},el('div',{className:'mute',textContent:label}),el('div',{style:'font:700 22px var(--head)',textContent:data[k][n]+(unit?' '+unit:'')})))))];
+  const r=data[k],fmt=new Date(k.slice(3)+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+  return[el('div',{className:'card'},el('h2',{textContent:'Body stats · '+fmt}),...compRing(r),statGrid(r,null),
+    el('p',{className:'mute',style:'font-size:12px',textContent:'Colours use general adult ranges'+(sexKnown()?'':' (save height, birth year and sex on the Android app’s Scale card for exact ones)')+'. They are a guide, not medical advice.'}))];
+}
+/* Healthy ranges: green good, amber watch, red high. null = no judgement. */
+const sexKnown=()=>typeof (data.profile?.male??scale?.profile?.male)==='boolean';
+function judge(n,v,rec){
+  const male=(data.profile?.male??scale?.profile?.male)!==false,y=data.profile?.y??scale?.profile?.y,age=y?new Date().getFullYear()-y:null;
+  const band=(lo,hi,soft)=>v<lo-soft?['red','Low']:v<lo?['amber','Low']:v<=hi?['green','Healthy']:v<=hi+soft?['amber','High']:['red','High'];
+  switch(n){
+    case'bmi':return v<18.5?['amber','Low']:v<25?['green','Healthy']:v<30?['amber','High']:['red','High'];
+    case'fat':return male?band(10,20,5):band(18,28,5);
+    case'muscle':return v>=(male?33:25)?['green','Good']:v>=(male?29:21)?['amber','Low']:['red','Low'];
+    case'water':return male?band(50,65,5):band(45,60,5);
+    case'protein':return v>=16?['green','Good']:v>=14?['amber','Low']:['red','Low'];
+    case'visceral':return v<10?['green','Healthy']:v<15?['amber','High']:['red','High'];
+    case'obesity':return band(-10,10,10);
+    case'bone':{const w=rec?.kg||70,std=male?(w<60?2.5:w<75?2.9:3.2):(w<45?1.8:w<60?2.2:2.5);return v>=std-.1?['green','Good']:['amber','Low']}
+    case'age':return age==null?null:v<=age?['green','Younger']:v<=age+5?['amber','Older']:['red','Older'];
+  }
+  return null;
+}
+function statGrid(rec,before){
+  const signed=v=>(v>0?'+':'')+(Math.round(v*100)/100);
+  return el('div',{className:'stats'},...STATS.filter(([n])=>rec[n]!=null).map(([n,label,unit])=>{
+    const j=judge(n,+rec[n],rec);
+    return el('div',{className:'stat'},el('div',{className:'mute',textContent:label}),el('div',{className:'v',textContent:rec[n]+(unit?' '+unit:'')}),
+      j?el('span',{className:'tag '+j[0],textContent:j[1]}):'',
+      before?.[n]!=null?el('div',{className:'mute',style:'font-size:12px',textContent:signed(rec[n]-before[n])}):'');
+  }));
+}
+/* One ring splitting body weight into fat, muscle, bone and the rest; water as a thin inner ring. */
+function compRing(r){
+  if(!(r.kg>0)||r.fat==null)return[];
+  const kg=+r.kg,fat=kg*r.fat/100,mus=r.muscle!=null?kg*r.muscle/100:0,bone=+r.bone||0,rest=Math.max(0,kg-fat-mus-bone);
+  const parts=[['Fat',fat,'#ee8a7e'],['Muscle',mus,'#d8c08c'],['Bone',bone,'#f4efe4'],['Other',rest,'#4a4436']].filter(p=>p[1]>0);
+  const C=2*Math.PI*44,gap=parts.length>1?1.6:0;let at=0;
+  let arcs='';
+  for(const[n,v,c]of parts){const len=v/kg*C;arcs+=`<circle class="seg" cx="60" cy="60" r="44" stroke="${c}" stroke-dasharray="${Math.max(0,len-gap)} ${C}" stroke-dashoffset="${-at}" style="--len:${Math.max(0,len-gap)}"/>`;at+=len}
+  const wC=2*Math.PI*34,w=r.water!=null?Math.min(1,r.water/100):0;
+  const box=el('div',{className:'comp'});
+  box.innerHTML=`<svg viewBox="0 0 120 120" role="img" aria-label="Body composition: ${parts.map(p=>p[0]+' '+p[1].toFixed(1)+' kg').join(', ')}${w?', water '+r.water+' percent':''}">
+    <g transform="rotate(-90 60 60)"><circle cx="60" cy="60" r="44" class="track"/>${arcs}
+    ${w?`<circle cx="60" cy="60" r="34" class="track thin"/><circle class="seg thin" cx="60" cy="60" r="34" stroke="#7fb3d5" stroke-dasharray="${w*wC} ${wC}" style="--len:${w*wC}"/>`:''}</g>
+    <text x="60" y="58" text-anchor="middle" class="big">${kg.toFixed(1)}</text><text x="60" y="74" text-anchor="middle">kg</text></svg>`;
+  const legend=el('div',{className:'legend'},...parts.map(([n,v,c])=>el('div',{},el('i',{style:'background:'+c}),el('span',{textContent:n}),el('b',{textContent:v.toFixed(1)+' kg'}),el('span',{className:'mute',textContent:Math.round(v/kg*100)+'%'}))),
+    ...(w?[el('div',{},el('i',{style:'background:#7fb3d5'}),el('span',{textContent:'Water'}),el('b',{textContent:(kg*r.water/100).toFixed(1)+' kg'}),el('span',{className:'mute',textContent:Math.round(r.water)+'%'}))]:[]));
+  return[el('div',{className:'compwrap'},box,legend)];
 }
 
 function readingList(pts){
@@ -563,7 +611,7 @@ function readingList(pts){
     const rec=data['bw-'+p.d],prev=pts[i-1],have=STATS.filter(([n])=>rec[n]!=null);
     const before=have.length?pts.slice(0,i).reverse().map(q=>data['bw-'+q.d]).find(r=>STATS.some(([n])=>r[n]!=null)):null;
     const row=el('summary',{},el('span',{textContent:fmt(p.d)}),el('span',{},el('b',{textContent:p.kg.toFixed(2)+' kg'}),el('span',{className:'mute',textContent:prev?'  '+signed(p.kg-prev.kg):''})));
-    const body=have.length?el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:10px'},...have.map(([n,label,unit])=>el('div',{},el('div',{className:'mute',textContent:label}),el('div',{textContent:rec[n]+(unit?' '+unit:'')}),el('div',{className:'mute',textContent:before?.[n]!=null?signed(rec[n]-before[n]):''})))):el('p',{className:'mute',textContent:'Weight only. Add that day’s detail screenshot to fill in body stats.'});
+    const body=have.length?statGrid(rec,before):el('p',{className:'mute',textContent:'Weight only. Add that day’s detail screenshot to fill in body stats.'});
     const del=el('button',{textContent:'Delete',onclick:()=>{
       if(del.textContent==='Delete'){del.textContent='Tap again to delete';return}
       remove('bw-'+p.d);undo=null;scanMsg='';render();
@@ -572,7 +620,7 @@ function readingList(pts){
   }).reverse()];
 }
 
-let range=0;
+let range=0,metric='kg',lastChart='';
 function goalCard(pts,edit=true){
   const g=data.goal,now=pts[pts.length-1].kg;
   const input=el('input',{type:'number',step:'0.1',inputMode:'decimal',id:'goal',placeholder:'kg',value:g?.kg??'',ariaLabel:'Goal weight in kg',style:'width:100px'});
@@ -595,25 +643,39 @@ let scaleOpen=false,scaleLog=false;
 window.__scaleLive=s=>{
   const before=scaleShape(scale);scale=s;
   const k=document.getElementById('scalekg'),m=document.getElementById('scalemsg');
-  if(k){k.textContent=s.kg?s.kg.toFixed(1):'–';k.style.color=s.stable?'var(--accent)':''}
+  if(k)tweenKg(s.kg||(Date.now()-savedAt<6000?shownKg:0));
+  const l=document.getElementById('scalelive');if(l)l.dataset.state=liveState(s);
   if(m)m.textContent=s.status;
   const lg=document.getElementById('scalelog');if(lg&&scaleLog)lg.textContent=Android.scaleLog();
   if(before!==scaleShape(s)&&tab==='Weight'&&!document.activeElement?.matches('input,textarea,select'))render();
 };
+let shownKg=0,kgAnim=0;
+const liveState=s=>!s.kg?'idle':s.stable?'stable':'measuring';
+function tweenKg(to){
+  const k=document.getElementById('scalekg');if(!k){shownKg=to;return}
+  cancelAnimationFrame(kgAnim);
+  const from=shownKg,t0=performance.now(),dur=matchMedia('(prefers-reduced-motion: reduce)').matches||Math.abs(to-from)<.05?0:Math.min(900,350+Math.abs(to-from)*8);
+  const step=t=>{const p=dur?Math.min(1,(t-t0)/dur):1,e=1-Math.pow(1-p,3);shownKg=from+(to-from)*e;k.textContent=shownKg>.05?shownKg.toFixed(1):'–';if(p<1)kgAnim=requestAnimationFrame(step)};
+  kgAnim=requestAnimationFrame(step);
+}
 function profileForm(p,label){
   const h=el('input',{type:'number',inputMode:'numeric',placeholder:'Height, cm',ariaLabel:'Height in cm',value:p?.h||''});
   const y=el('input',{type:'number',inputMode:'numeric',placeholder:'Birth year',ariaLabel:'Birth year',value:p?.y||''});
   let male=p?p.male:true;
   const sex=el('div',{className:'chips'},...[['Male',true],['Female',false]].map(([l,v])=>{const b=el('button',{textContent:l,onclick:()=>{male=v;for(const x of sex.children)x.setAttribute('aria-pressed',x===b)}});b.setAttribute('aria-pressed',v===male);return b}));
   return[el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},h,y),sex,
-    el('button',{className:p?'':'primary',textContent:label,onclick:()=>{const hv=+h.value,yv=+y.value,now=new Date().getFullYear();if(hv>=90&&hv<=230&&yv>=now-99&&yv<=now-6){document.activeElement?.blur();Android.setScaleProfile(hv,yv,male)}else(hv>=90&&hv<=230?y:h).focus()}})];
+    el('button',{className:p?'':'primary',textContent:label,onclick:()=>{const hv=+h.value,yv=+y.value,now=new Date().getFullYear();if(hv>=90&&hv<=230&&yv>=now-99&&yv<=now-6){document.activeElement?.blur();if(ready)save('profile',{...data.profile,male,h:hv,y:yv});Android.setScaleProfile(hv,yv,male)}else(hv>=90&&hv<=230?y:h).focus()}})];
 }
 function scaleCard(){
   if(!scale)return[];
   const s=scale,card=el('div',{className:'card'});
   card.append(el('h2',{textContent:'Scale'}));
-  card.append(el('div',{},el('span',{className:'num',id:'scalekg',textContent:s.kg?s.kg.toFixed(1):'–',style:s.stable?'color:var(--accent)':''}),' kg'));
-  card.append(el('p',{className:'mute',id:'scalemsg',textContent:s.status}));
+  cancelAnimationFrame(kgAnim);const lastKg=Date.now()-savedAt<6000?data['bw-'+iso(new Date())]?.kg||0:0;shownKg=s.kg||lastKg;
+  const live=el('div',{className:'live'+(Date.now()-savedAt<6000?' saved':''),id:'scalelive'});live.dataset.state=liveState(s);
+  live.innerHTML='<svg viewBox="0 0 160 160" aria-hidden="true"><circle class="trk" cx="80" cy="80" r="72"/><circle class="arc" cx="80" cy="80" r="72" pathLength="100"/><path class="tick" pathLength="1" d="M66 126l9 9 18-18"/></svg>';
+  live.append(el('div',{},el('span',{className:'num',id:'scalekg',textContent:shownKg?shownKg.toFixed(1):'–'}),el('span',{className:'mute',textContent:' kg'})));
+  card.append(live);
+  card.append(el('p',{className:'mute',id:'scalemsg',style:'text-align:center',textContent:s.status}));
   if(!s.on)card.append(el('button',{className:'primary',textContent:s.ask?'Turn on Bluetooth':'Turn on scale',onclick:()=>Android.scaleStart()}));
   if(!s.profile)card.append(el('p',{className:'mute',textContent:'For body fat, muscle and the other stats, the scale needs your height, birth year and sex.'}),...profileForm(null,'Save'));
   if(s.hc==='ask'&&s.saveHc)card.append(el('button',{textContent:'Also save to Health Connect',onclick:()=>Android.healthConnect()}));
@@ -639,37 +701,68 @@ function viewWeight(){
   let pts=Object.keys(data).filter(k=>k.startsWith('bw-')).sort().map(k=>({d:k.slice(3),kg:data[k].kg})).filter(p=>p.kg>0);
   const date=el('input',{type:'date',value:iso(new Date()),max:iso(new Date()),id:'bwd',ariaLabel:'Date'});
   const kg=el('input',{type:'number',step:'0.1',inputMode:'decimal',placeholder:'kg',id:'bwk',ariaLabel:'Body weight in kg',style:'width:100px'});
-  const out=[...scaleCard(),scanCard(),el('div',{className:'card'},el('h2',{textContent:'Body weight'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})))];
+  const addCard=el('div',{className:'card'},el('h2',{textContent:'Add a weigh-in'}),el('div',{className:'between'},date,kg,el('button',{className:'primary',textContent:'Add',disabled:!ready,onclick:()=>{const v=+kg.value;if(v>20&&v<300&&date.value&&date.value<=iso(new Date())){save('bw-'+date.value,{...data['bw-'+date.value],kg:v});render()}else kg.focus()}})));
+  const out=[...scaleCard(),addCard,scanCard()];
   if(!pts.length){out.push(el('p',{className:'mute',textContent:'Add your first weigh-in to start the chart.'}));return out}
   const statsEls=statsCard(),goalEl=data.goal?[goalCard(pts,false)]:[];
   const every=pts;
   if(range){const c=new Date(every[every.length-1].d+'T00:00');c.setMonth(c.getMonth()-range);const from=iso(c);pts=every.filter(p=>p.d>=from)}
   const ranges=el('div',{className:'chips'},...[[1,'1M'],[3,'3M'],[6,'6M'],[0,'All']].map(([m,l])=>{const b=el('button',{textContent:l,onclick:()=>{range=m;render()}});b.setAttribute('aria-pressed',range===m);return b}));
-  const end=pts[pts.length-1],diff=end.kg-pts[0].kg;
-  const card=el('div',{className:'card'},el('div',{},el('span',{className:'num',textContent:end.kg.toFixed(1)}),' kg'),el('p',{className:'mute',textContent:(diff>=0?'+':'')+diff.toFixed(1)+' kg since '+pts[0].d}));
-  const t=p=>Date.parse(p.d),lo=Math.floor(Math.min(...pts.map(p=>p.kg))-1),hi=Math.ceil(Math.max(...pts.map(p=>p.kg))+1);
-  const X=p=>pts.length<2?180:36+(t(p)-t(pts[0]))/(t(end)-t(pts[0]))*312,Y=v=>12+(hi-v)/(hi-lo)*136;
+  const METRICS=[['kg','Weight','kg'],['fat','Body fat','%'],['muscle','Muscle','%'],['water','Water','%'],['visceral','Visceral','']];
+  const series=m=>pts.map(p=>({d:p.d,kg:+data['bw-'+p.d][m]})).filter(p=>p.kg>0);
+  const avail=METRICS.filter(([m])=>m==='kg'||series(m).length>1);
+  if(!avail.some(a=>a[0]===metric))metric='kg';
+  const[mk,mlabel,munit]=avail.find(a=>a[0]===metric),S=mk==='kg'?pts:series(mk);
+  const metrics=avail.length>1?el('div',{className:'chips metrics'},...avail.map(([m,l])=>{const b=el('button',{textContent:l,onclick:()=>{metric=m;render()}});b.setAttribute('aria-pressed',m===mk);return b})):'';
+  const day=d=>new Date(d+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+  const dp=1,end=S[S.length-1],diff=end.kg-S[0].kg;
+  const big=el('span',{className:'num',textContent:end.kg.toFixed(dp)}),unitEl=el('span',{className:'mute',textContent:munit?' '+munit:''});
+  const sub=el('p',{className:'mute'}),restSub=()=>{sub.textContent=(S.length>1?(diff>=0?'+':'')+diff.toFixed(1)+(munit?' '+munit:'')+' since '+day(S[0].d):mlabel+' on '+day(end.d))};restSub();
+  const card=el('div',{className:'card chart'},el('div',{},big,unitEl),sub);
+  const t=p=>Date.parse(p.d),vals=S.map(p=>p.kg),pad=mk==='kg'?1:Math.max(1,(Math.max(...vals)-Math.min(...vals))*.15);
+  const lo=Math.floor(Math.min(...vals)-pad),hi=Math.ceil(Math.max(...vals)+pad);
+  const X=p=>S.length<2?192:36+(t(p)-t(S[0]))/((t(end)-t(S[0]))||1)*312,Y=v=>12+(hi-v)/((hi-lo)||1)*136;
   const NS='http://www.w3.org/2000/svg';
-  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 360 176');svg.setAttribute('role','img');svg.setAttribute('aria-label','Body weight over time');
-  const add=(tag,a,txt)=>{const n=document.createElementNS(NS,tag);for(const k in a)n.setAttribute(k,a[k]);if(txt!=null)n.textContent=txt;svg.append(n)};
-  for(const v of[lo,(lo+hi)/2,hi]){add('line',{x1:36,x2:348,y1:Y(v),y2:Y(v),style:'stroke:var(--line)'});add('text',{x:0,y:Y(v)+4},v)}
-  const P=pts.map(p=>[X(p),Y(p.kg)]);
+  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 360 176');svg.setAttribute('role','img');svg.setAttribute('tabindex','0');
+  svg.setAttribute('aria-label',mlabel+' over time. Drag across, or use the arrow keys, to read each day.');
+  const add=(tag,a,txt,to=svg)=>{const n=document.createElementNS(NS,tag);for(const k in a)n.setAttribute(k,a[k]);if(txt!=null)n.textContent=txt;to.append(n);return n};
+  const defs=add('defs',{});
+  defs.innerHTML='<linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="148"><stop offset="0" style="stop-color:var(--accent);stop-opacity:.34"/><stop offset=".6" style="stop-color:var(--accent);stop-opacity:.08"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient>'+
+    '<linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="36" y1="0" x2="348" y2="0"><stop offset="0" stop-color="#8a7a58"/><stop offset="1" stop-color="#f1dcaa"/></linearGradient>';
+  for(const v of[lo,(lo+hi)/2,hi]){add('line',{x1:36,x2:348,y1:Y(v),y2:Y(v),class:'grid'});add('text',{x:0,y:Y(v)+4},Math.round(v*10)/10)}
+  if(mk==='kg'&&data.goal?.kg>=lo&&data.goal.kg<=hi){add('line',{x1:36,x2:348,y1:Y(data.goal.kg),y2:Y(data.goal.kg),class:'goal'});add('text',{x:348,y:Y(data.goal.kg)-4,'text-anchor':'end',class:'goaltxt'},'Goal')}
+  const P=S.map(p=>[X(p),Y(p.kg)]);
+  const key=mk+range+S.length,fresh=key!==lastChart;lastChart=key;
   if(P.length>1){
     const d=P.slice(1).map((q,i)=>(q[1]-P[i][1])/((q[0]-P[i][0])||1));
     const m=P.map((_,i)=>i===0?d[0]:i===P.length-1?d[i-1]:d[i-1]*d[i]<=0?0:2*d[i-1]*d[i]/(d[i-1]+d[i]));
     const line='M'+P[0]+P.slice(1).map((q,i)=>{const h=(q[0]-P[i][0])/3;return'C'+(P[i][0]+h)+','+(P[i][1]+m[i]*h)+' '+(q[0]-h)+','+(q[1]-m[i+1]*h)+' '+q}).join('');
-    const defs=document.createElementNS(NS,'defs');
-    defs.innerHTML='<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent);stop-opacity:.28"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient>';
-    svg.append(defs);
-    add('path',{d:line+'L'+P[P.length-1][0]+',148L'+P[0][0]+',148Z',fill:'url(#fade)'});
-    add('path',{d:line,fill:'none',style:'stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;filter:drop-shadow(0 0 5px rgba(216,192,140,.6))'});
+    add('path',{d:line+'L'+P[P.length-1][0]+',148L'+P[0][0]+',148Z',fill:'url(#fade)',class:fresh?'area in':'area'});
+    add('path',{d:line,pathLength:1,class:fresh?'trend in':'trend'});
   }
   const tip=P[P.length-1];
-  add('circle',{cx:tip[0],cy:tip[1],r:8,style:'fill:var(--accent);opacity:.22'});
-  add('circle',{cx:tip[0],cy:tip[1],r:4,style:'fill:var(--accent)'});
-  add('text',{x:36,y:172},pts[0].d);if(pts.length>1)add('text',{x:348,y:172,'text-anchor':'end'},end.d);
-  card.append(ranges,svg);
-  return[card,...goalEl,out[1],out[0],...statsEls,...readingList(every)];
+  add('circle',{cx:tip[0],cy:tip[1],r:8,class:'halo'});
+  add('circle',{cx:tip[0],cy:tip[1],r:4,style:'fill:#f1dcaa'});
+  add('text',{x:36,y:172},day(S[0].d));if(S.length>1)add('text',{x:348,y:172,'text-anchor':'end'},day(end.d));
+  // Scrub: drag a finger (or arrow keys) across the chart to read any day.
+  const scrub=add('g',{class:'scrub',visibility:'hidden'});
+  const gl=add('line',{y1:8,y2:148},null,scrub),gd=add('circle',{r:5.5},null,scrub);
+  let cur=-1;
+  const show=i=>{
+    if(i<0){cur=-1;scrub.setAttribute('visibility','hidden');big.textContent=end.kg.toFixed(dp);restSub();card.classList.remove('scrubbing');return}
+    cur=i;const[x,y]=P[i];scrub.setAttribute('visibility','visible');
+    gl.setAttribute('x1',x);gl.setAttribute('x2',x);gd.setAttribute('cx',x);gd.setAttribute('cy',y);
+    big.textContent=S[i].kg.toFixed(dp);const ch=i?S[i].kg-S[i-1].kg:null;
+    sub.textContent=day(S[i].d)+(ch!=null?'  ·  '+(ch>=0?'+':'')+ch.toFixed(1)+(munit?' '+munit:'')+' from the reading before':'');card.classList.add('scrubbing');
+  };
+  const near=e=>{const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*360;let i=0;P.forEach((p,j)=>{if(Math.abs(p[0]-x)<Math.abs(P[i][0]-x))i=j});return i};
+  svg.addEventListener('pointerdown',e=>{e.preventDefault();svg.setPointerCapture?.(e.pointerId);show(near(e))});
+  svg.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='mouse')show(near(e))});
+  for(const ev of['pointerup','pointercancel','pointerleave'])svg.addEventListener(ev,()=>show(-1));
+  svg.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(Math.max(0,Math.min(P.length-1,(cur<0?P.length-1:cur)+(e.key==='ArrowLeft'?-1:1))))}else if(e.key==='Escape')show(-1)});
+  svg.addEventListener('blur',()=>show(-1));
+  card.append(metrics,svg,ranges);
+  return[...scaleCard(),card,...statsEls,...goalEl,addCard,scanCard(),...readingList(every)];
 }
 
 function csvRows(t){
@@ -950,4 +1043,79 @@ header.home h1{display:none}
   -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
 .hero.mid #find::placeholder{color:var(--mute);opacity:.8}
 .hero.mid #find:focus{border-color:var(--accent);outline:none}
+</style><style>
+/* ---- Look polish: composition ring, live weigh-in, health chips, scrubbable chart, dark mode ---- */
+:root{--good:#9cc59a;--amber:#e3b55f;--bad:#ee8a7e;--card2:#1d1b17}
+html{background:#000;-webkit-tap-highlight-color:transparent}
+::selection{background:rgba(216,192,140,.35);color:var(--fg)}
+*{scrollbar-color:#3a3428 transparent;scrollbar-width:thin}
+input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.8) sepia(.4)}
+input[type=number]::-webkit-inner-spin-button{display:none}
+input::placeholder,textarea::placeholder{color:#7d7567}
+.card{box-shadow:inset 0 1px 0 rgba(255,248,230,.05)}
+details.card>summary b{font-variant-numeric:tabular-nums}
+pre#scalelog{background:#0a0908;border-radius:10px;padding:8px}
+/* stats grid + chips */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 10px}
+.stat{display:grid;gap:2px;align-content:start}
+.stat .v{font:700 22px var(--head);font-variant-numeric:tabular-nums}
+.tag{justify-self:start;font-size:11px;font-weight:600;letter-spacing:.03em;padding:1px 8px 1px 7px;border-radius:999px;display:inline-flex;align-items:center;gap:5px}
+.tag::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.tag.green{color:var(--good);background:rgba(156,197,154,.12)}
+.tag.amber{color:var(--amber);background:rgba(227,181,95,.13)}
+.tag.red{color:var(--bad);background:rgba(238,138,126,.13)}
+/* composition ring */
+.compwrap{display:grid;grid-template-columns:minmax(120px,150px) 1fr;gap:16px;align-items:center;margin-block:4px 8px}
+.comp svg{overflow:visible}
+.comp circle{fill:none;stroke-width:12}
+.comp .thin{stroke-width:5}
+.comp .track{stroke:#211e18}
+.comp .seg{stroke-linecap:butt;animation:seg 1s cubic-bezier(.2,.8,.2,1) both}
+.comp .seg.thin{stroke-linecap:round;animation-delay:.25s}
+@keyframes seg{from{stroke-dasharray:0 999}}
+.comp text{fill:var(--mute);font:12px var(--body)}
+.comp text.big{fill:var(--fg);font:700 26px var(--serif)}
+.legend{display:grid;gap:6px;font-size:14px}
+.legend>div{display:grid;grid-template-columns:10px 1fr auto 38px;gap:8px;align-items:center}
+.legend i{width:10px;height:10px;border-radius:3px}
+.legend b{font-variant-numeric:tabular-nums}
+.legend .mute{text-align:right;font-size:13px}
+/* live weigh-in */
+.live{position:relative;width:184px;height:184px;justify-self:center;display:grid;place-items:center;text-align:center;margin-block:2px}
+.live svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.live .trk{fill:none;stroke:#211e18;stroke-width:4}
+.live .arc{fill:none;stroke:var(--accent);stroke-width:4;stroke-linecap:round;stroke-dasharray:0 100;transform-origin:80px 80px;transform:rotate(-90deg);transition:stroke-dasharray .6s cubic-bezier(.2,.8,.2,1),opacity .3s}
+.live[data-state=idle] .arc{opacity:0}
+.live[data-state=measuring] .arc{stroke-dasharray:22 78;animation:spin 1.1s linear infinite;opacity:.8}
+.live[data-state=stable] .arc,.live.saved .arc{stroke-dasharray:100 0;filter:drop-shadow(0 0 6px rgba(216,192,140,.55))}
+.live .num{transition:color .3s}
+.live[data-state=measuring] .num{color:var(--mute)}
+.live[data-state=stable] .num,.live.saved .num{color:var(--accent)}
+.live .tick{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0}
+.live.saved .tick{opacity:1;animation:tick .5s .15s cubic-bezier(.3,.9,.3,1) forwards}
+.live.saved{animation:pop .5s cubic-bezier(.3,1.5,.5,1)}
+@keyframes spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+@keyframes tick{to{stroke-dashoffset:0}}
+@keyframes pop{40%{transform:scale(1.04)}}
+/* chart */
+.chips.metrics{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;margin-inline:-2px;padding:2px}
+.chips.metrics::-webkit-scrollbar{display:none}
+.chips.metrics button{flex:none}
+.chart svg{touch-action:pan-y;cursor:crosshair;-webkit-user-select:none;user-select:none;border-radius:8px}
+.chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.chart .grid{stroke:var(--line);stroke-dasharray:2 4}
+.chart .goal{stroke:var(--good);stroke-dasharray:5 4;opacity:.7}
+.chart svg text.goaltxt{fill:var(--good);font-size:11px}
+.chart .trend{fill:none;stroke:url(#ink);stroke-width:2.6;stroke-linecap:round;filter:drop-shadow(0 0 5px rgba(216,192,140,.5))}
+.chart .trend.in{stroke-dasharray:1;animation:draw 1.1s cubic-bezier(.4,0,.2,1) both}
+.chart .area.in{animation:fadein .9s .35s both}
+.chart .halo{fill:var(--accent);opacity:.22;animation:breathe 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.chart .scrub line{stroke:rgba(244,239,228,.45);stroke-width:1}
+.chart .scrub circle{fill:#000;stroke:#f1dcaa;stroke-width:2.5}
+.chart.scrubbing .num{color:var(--accent)}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes fadein{from{opacity:0}}
+@keyframes breathe{50%{transform:scale(1.5);opacity:.08}}
+@media (max-width:380px){.compwrap{grid-template-columns:1fr}.comp{max-width:170px;justify-self:center}}
+@media (prefers-reduced-motion:reduce){.comp .seg,.live.saved,.live.saved .tick,.chart .trend.in,.chart .area.in,.chart .halo{animation:none}.live.saved .tick{stroke-dashoffset:0}.live[data-state=measuring] .arc{animation:none}}
 </style></body></html>

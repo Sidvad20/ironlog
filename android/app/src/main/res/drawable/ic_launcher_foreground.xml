@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iron Log dumbbell, same mark as the web app's icon and intro. 108dp canvas, art inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#D8C08C" android:strokeWidth="6" android:strokeLineCap="butt"
+        android:pathData="M41,54H67" />
+    <path android:strokeColor="#D8C08C" android:strokeWidth="8" android:strokeLineCap="round"
+        android:pathData="M37,40V68M71,40V68" />
+    <path android:strokeColor="#D8C08C" android:strokeWidth="6.5" android:strokeLineCap="round"
+        android:pathData="M27.5,47.5V60.5M80.5,47.5V60.5" />
+</vector>
