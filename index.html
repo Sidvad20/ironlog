@@ -639,7 +639,7 @@ function goalCard(pts,edit=true){
 let scale=null;
 try{if(window.Android?.scaleState)scale=JSON.parse(Android.scaleState())}catch(e){}
 const scaleShape=s=>s?[s.on,s.mac,JSON.stringify(s.profile),s.hc,s.saveHc,s.ask,btLink(s)[1],(s.bt?.others||[]).join(' '),s.bt?.type].join():'';
-let scaleOpen=false,scaleLog=false;
+let scaleLog=false;
 window.__scaleLive=s=>{
   const before=scaleShape(scale);scale=s;
   const k=document.getElementById('scalekg'),m=document.getElementById('scalemsg');
@@ -648,7 +648,7 @@ window.__scaleLive=s=>{
   if(m)m.textContent=s.status;
   const sn=document.getElementById('btseen');if(sn&&s.bt?.seen)sn.textContent=ago(s.bt.seen);
   const lg=document.getElementById('scalelog');if(lg&&scaleLog)lg.textContent=Android.scaleLog();
-  if(before!==scaleShape(s)&&tab==='Weight'&&!document.activeElement?.matches('input,textarea,select'))render();
+  if(before!==scaleShape(s)&&(tab==='Weight'||tab==='Profile')&&!document.activeElement?.matches('input,textarea,select'))render();
 };
 let shownKg=0,kgAnim=0;
 const liveState=s=>!s.kg?'idle':s.stable?'stable':'measuring';
@@ -709,7 +709,7 @@ function scaleCard(){
   if(!scale)return[];
   const s=scale,card=el('div',{className:'card'});
   const[lk,lt]=btLink(s);
-  card.append(el('div',{className:'between'},el('h2',{textContent:'Scale'}),el('button',{className:'pill '+lk,textContent:lt,ariaLabel:'Bluetooth: '+lt+'. Show Bluetooth settings',onclick:()=>{scaleOpen=true;render();document.querySelector('.bt')?.scrollIntoView({behavior:'smooth',block:'center'})}})));
+  card.append(el('div',{className:'between'},el('h2',{textContent:'Scale'}),el('button',{className:'pill '+lk,textContent:lt,ariaLabel:'Bluetooth: '+lt+'. Open scale settings',onclick:()=>{tab='Profile';render();document.getElementById('scaleset')?.scrollIntoView({block:'start'})}})));
   cancelAnimationFrame(kgAnim);const lastKg=Date.now()-savedAt<6000?data['bw-'+iso(new Date())]?.kg||0:0;shownKg=s.kg||lastKg;
   const live=el('div',{className:'live'+(Date.now()-savedAt<6000?' saved':''),id:'scalelive'});live.dataset.state=liveState(s);
   live.innerHTML='<svg viewBox="0 0 160 160" aria-hidden="true"><circle class="trk" cx="80" cy="80" r="72"/><circle class="arc" cx="80" cy="80" r="72" pathLength="100"/><path class="tick" pathLength="1" d="M66 126l9 9 18-18"/></svg>';
@@ -720,9 +720,13 @@ function scaleCard(){
   if(!s.profile)card.append(el('p',{className:'mute',textContent:'For body fat, muscle and the other stats, the scale needs your height, birth year and sex.'}),...profileForm(null,'Save'));
   if(s.hc==='ask'&&s.saveHc)card.append(el('button',{textContent:'Also save to Health Connect',onclick:()=>Android.healthConnect()}));
   if(s.hcMsg)card.append(el('p',{className:'mute',textContent:s.hcMsg}));
-  // Settings, folded away until needed.
-  const box=el('details',{open:scaleOpen,ontoggle:()=>{scaleOpen=box.open;box.querySelector('summary .mute').textContent=box.open?'Hide':'Show'}},el('summary',{},el('span',{textContent:'Bluetooth and scale settings'}),el('span',{className:'mute',textContent:scaleOpen?'Hide':'Show'})));
-  const body=el('div',{style:'display:grid;gap:10px;margin-top:6px'});
+  return[card];
+}
+/* Scale settings live on the Profile tab, so the Weight tab stays about weighing in. */
+function scaleSettings(){
+  if(!scale)return[];
+  const s=scale;
+  const body=el('div',{style:'display:grid;gap:10px'});
   body.append(btSection(s));
   if(s.profile)body.append(el('h3',{textContent:'You'}),el('p',{className:'mute',textContent:'Your height, birth year and sex'}),...profileForm(s.profile,'Update'));
   if(s.hc!=='none'){
@@ -732,8 +736,7 @@ function scaleCard(){
   }
   const pre=el('pre',{id:'scalelog',hidden:!scaleLog,textContent:scaleLog?Android.scaleLog():'',style:'white-space:pre-wrap;font-size:11px;color:var(--mute);margin:0;max-height:260px;overflow:auto'});
   body.append(el('button',{textContent:scaleLog?'Hide Bluetooth log':'Show Bluetooth log',onclick:()=>{scaleLog=!scaleLog;render()}}),pre);
-  box.append(body);card.append(box);
-  return[card];
+  return[el('div',{className:'card',id:'scaleset'},el('h2',{textContent:'Scale and Bluetooth'}),body)];
 }
 
 function viewWeight(){
@@ -911,6 +914,7 @@ function viewProfile(){
     ...avatar(name),field,
     el('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:8px'},stat(work,'workouts'),stat(w.length,'weigh-ins'),stat(w.length?data[w[w.length-1]].kg:'–','kg now')),
     ...(w.length?[goalCard(w.map(k=>({d:k.slice(3),kg:data[k].kg})).filter(q=>q.kg>0))]:[]),
+    ...scaleSettings(),
     ...syncCard(),
     el('h2',{textContent:'Backup and export'}),
     el('p',{className:'mute',textContent:daysSinceBackup()===null?'No backup yet.':'Last backup: '+(daysSinceBackup()===0?'today':daysSinceBackup()+' days ago')+'.'}),
