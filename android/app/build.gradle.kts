@@ -4,7 +4,6 @@ import javax.inject.Inject
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 /** Copies the Iron Log web app from the repository root into the APK's assets, under web/. */
@@ -63,7 +62,7 @@ android {
     val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
         ?: rootProject.file("keystore/password.txt").takeIf { it.exists() }?.readText()?.trim()
     val haveKey = keystore.exists() && keystorePassword != null
-    if (!haveKey) logger.warn("Iron Scale: no signing key found, using the default debug key. Drive sync will not work with this APK.")
+    if (!haveKey) logger.warn("Iron Log: no signing key found, using the default debug key. Drive sync will not work with this APK.")
 
     signingConfigs {
         if (haveKey) create("ironscale") {
@@ -87,23 +86,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    buildFeatures {
-        compose = true
-    }
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.activity:activity-ktx:1.13.1")
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.webkit:webkit:1.18.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

@@ -6,10 +6,11 @@ One Android app with everything in Iron Log plus a Bluetooth body-fat scale.
   the APK at build time and runs in a WebView, so every Iron Log feature is there and it works offline.
   The page talks to Android through `window.Android`: file saves and auto backup, Google Drive sign-in for
   Iron Log's Drive sync, and `openScale()`.
-- **Scale**: the **Weigh on scale** button on the Weight tab opens a native screen that reads a Chipsea /
-  OKOK scale (the ones the Leaone/OKOK app works with), works out body composition on the phone, saves to
-  Health Connect, and hands the weigh-in back to Iron Log (`window.__scale`), which stores it as that day's
-  `bw-` entry and syncs it like any other change.
+- **Scale**: the app listens for a Chipsea / OKOK scale (the ones the Leaone/OKOK app works with) whenever
+  Iron Log is open. The Scale card on the Weight tab (`scaleCard()` in `index.html`) shows the live weight and
+  holds the scale settings; it gets its state from `window.__scaleLive`. The app works out body composition on
+  the phone, saves to Health Connect, and hands each weigh-in to `window.__scale`, which stores it as that day's
+  `bw-` entry and syncs it like any other change. All scale UI is in Iron Log's own HTML, so it matches the app.
 
 On iPhone, keep using the web app at https://sidvad20.github.io/ironlog/; both sync through the same Drive
 or GitHub sync.
@@ -50,14 +51,14 @@ uninstall first (back up or sync your data before you do).
    Drive) or restore a backup.
 2. For Drive sync, first create the Android OAuth client above, then connect Google Drive in Profile with your
    usual client ID. Google's sign-in opens as a native sheet instead of a pop-up.
-3. Weight tab → **Weigh on scale** → Settings: save height, birth year and sex (body fat needs them) and
+3. Weight tab → Scale card: turn on the scale, enter height, birth year and sex (body fat needs them) and
    allow Health Connect. Close the Leaone/OKOK app, then step on the scale barefoot. The app pairs with the
    first scale that shows a weight.
 
 ## Code
 
-- `MainActivity.kt`: the WebView, `window.Android`, and handing weigh-ins to Iron Log.
-- `ScaleActivity.kt`, `ui/`: the weigh and scale settings screens.
+- `MainActivity.kt`: the WebView, `window.Android`, the scale state for the page, and handing weigh-ins to Iron Log.
+- `ui/MainViewModel.kt`: weigh-in results, profile, Health Connect queue.
 - `ble/ScaleProtocol.kt`: decoding of the scale's Bluetooth messages (broadcast CA20/C0, OKOK CA10/CA11, OKOK Cloud FFF0).
 - `ble/ScaleManager.kt`: scanning, pairing, GATT connection, one result per weigh-in.
 - `body/BodyComposition.kt`: the Leaone app's body-fat formulas (from impedance, height, age, sex).
