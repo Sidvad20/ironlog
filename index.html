@@ -590,33 +590,48 @@ function goalCard(pts,edit=true){
    A finished weigh-in arrives through window.__scale and is saved like any other weigh-in. */
 let scale=null;
 try{if(window.Android?.scaleState)scale=JSON.parse(Android.scaleState())}catch(e){}
-const scaleShape=s=>s?[s.on,s.paired,!!s.profile,s.hc,s.ask].join():'';
+const scaleShape=s=>s?[s.on,s.mac,JSON.stringify(s.profile),s.hc,s.saveHc,s.ask].join():'';
+let scaleOpen=false,scaleLog=false;
 window.__scaleLive=s=>{
   const before=scaleShape(scale);scale=s;
   const k=document.getElementById('scalekg'),m=document.getElementById('scalemsg');
   if(k){k.textContent=s.kg?s.kg.toFixed(1):'–';k.style.color=s.stable?'var(--accent)':''}
   if(m)m.textContent=s.status;
+  const lg=document.getElementById('scalelog');if(lg&&scaleLog)lg.textContent=Android.scaleLog();
   if(before!==scaleShape(s)&&tab==='Weight'&&!document.activeElement?.matches('input,textarea,select'))render();
 };
+function profileForm(p,label){
+  const h=el('input',{type:'number',inputMode:'numeric',placeholder:'Height, cm',ariaLabel:'Height in cm',value:p?.h||''});
+  const y=el('input',{type:'number',inputMode:'numeric',placeholder:'Birth year',ariaLabel:'Birth year',value:p?.y||''});
+  let male=p?p.male:true;
+  const sex=el('div',{className:'chips'},...[['Male',true],['Female',false]].map(([l,v])=>{const b=el('button',{textContent:l,onclick:()=>{male=v;for(const x of sex.children)x.setAttribute('aria-pressed',x===b)}});b.setAttribute('aria-pressed',v===male);return b}));
+  return[el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},h,y),sex,
+    el('button',{className:p?'':'primary',textContent:label,onclick:()=>{const hv=+h.value,yv=+y.value,now=new Date().getFullYear();if(hv>=90&&hv<=230&&yv>=now-99&&yv<=now-6){document.activeElement?.blur();Android.setScaleProfile(hv,yv,male)}else(hv>=90&&hv<=230?y:h).focus()}})];
+}
 function scaleCard(){
   if(!scale)return[];
   const s=scale,card=el('div',{className:'card'});
-  card.append(el('div',{className:'between'},el('h2',{textContent:'Scale'}),
-    el('button',{textContent:'Details',ariaLabel:'Scale details and Bluetooth log',onclick:()=>Android.openScale()})));
+  card.append(el('h2',{textContent:'Scale'}));
   card.append(el('div',{},el('span',{className:'num',id:'scalekg',textContent:s.kg?s.kg.toFixed(1):'–',style:s.stable?'color:var(--accent)':''}),' kg'));
   card.append(el('p',{className:'mute',id:'scalemsg',textContent:s.status}));
-  if(!s.on)card.append(el('button',{className:'primary',textContent:'Turn on scale',onclick:()=>Android.scaleStart()}));
-  if(!s.profile){
-    const h=el('input',{type:'number',inputMode:'numeric',placeholder:'Height, cm',ariaLabel:'Height in cm'});
-    const y=el('input',{type:'number',inputMode:'numeric',placeholder:'Birth year',ariaLabel:'Birth year'});
-    let male=true;
-    const sex=el('div',{className:'chips'},...[['Male',true],['Female',false]].map(([l,v])=>{const b=el('button',{textContent:l,onclick:()=>{male=v;for(const x of sex.children)x.setAttribute('aria-pressed',x===b)}});b.setAttribute('aria-pressed',v);return b}));
-    card.append(el('p',{className:'mute',textContent:'For body fat, muscle and the other stats, the scale needs your height, birth year and sex.'}),
-      el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},h,y),sex,
-      el('button',{className:'primary',textContent:'Save',onclick:()=>{const hv=+h.value,yv=+y.value,now=new Date().getFullYear();if(hv>=90&&hv<=230&&yv>=now-99&&yv<=now-6)Android.setScaleProfile(hv,yv,male);else(hv>=90&&hv<=230?y:h).focus()}}));
-  }
-  if(s.hc==='ask')card.append(el('button',{textContent:'Also save to Health Connect',onclick:()=>Android.healthConnect()}));
+  if(!s.on)card.append(el('button',{className:'primary',textContent:s.ask?'Turn on Bluetooth':'Turn on scale',onclick:()=>Android.scaleStart()}));
+  if(!s.profile)card.append(el('p',{className:'mute',textContent:'For body fat, muscle and the other stats, the scale needs your height, birth year and sex.'}),...profileForm(null,'Save'));
+  if(s.hc==='ask'&&s.saveHc)card.append(el('button',{textContent:'Also save to Health Connect',onclick:()=>Android.healthConnect()}));
   if(s.hcMsg)card.append(el('p',{className:'mute',textContent:s.hcMsg}));
+  // Settings, folded away until needed.
+  const box=el('details',{open:scaleOpen,ontoggle:()=>{scaleOpen=box.open;box.querySelector('summary .mute').textContent=box.open?'Hide':'Show'}},el('summary',{},el('span',{textContent:'Scale settings'}),el('span',{className:'mute',textContent:scaleOpen?'Hide':'Show'})));
+  const body=el('div',{style:'display:grid;gap:10px;margin-top:6px'});
+  if(s.profile)body.append(el('p',{className:'mute',textContent:'Your height, birth year and sex'}),...profileForm(s.profile,'Update'));
+  body.append(el('p',{className:'mute',textContent:s.mac?'Paired with scale '+s.mac+'.':'No scale paired yet. Step on yours and it pairs.'}));
+  if(s.mac){const f=el('button',{textContent:'Forget this scale',onclick:()=>{if(f.textContent!=='Tap again to forget'){f.textContent='Tap again to forget';return}Android.forgetScale()}});body.append(f)}
+  if(s.hc!=='none'){
+    const t=el('div',{className:'chips'},...[['Save to Health Connect',true],['Off',false]].map(([l,v])=>{const b=el('button',{textContent:l,onclick:()=>{if(v!==!!s.saveHc)Android.setSaveToHc(v)}});b.setAttribute('aria-pressed',v===!!s.saveHc);return b}));
+    body.append(el('p',{className:'mute',textContent:'Saves weight, body fat, lean mass, bone, water and BMR to Health Connect.'}),t);
+    if(s.saveHc&&s.hc==='ask')body.append(el('button',{className:'primary',textContent:'Allow Health Connect access',onclick:()=>Android.healthConnect()}));
+  }
+  const pre=el('pre',{id:'scalelog',hidden:!scaleLog,textContent:scaleLog?Android.scaleLog():'',style:'white-space:pre-wrap;font-size:11px;color:var(--mute);margin:0;max-height:260px;overflow:auto'});
+  body.append(el('button',{textContent:scaleLog?'Hide Bluetooth log':'Show Bluetooth log',onclick:()=>{scaleLog=!scaleLog;render()}}),pre);
+  box.append(body);card.append(box);
   return[card];
 }
 

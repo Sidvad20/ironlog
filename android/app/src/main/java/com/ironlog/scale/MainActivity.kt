@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
         val live = st.live?.takeIf { it.weightKg > 0 }
         val on = hasBle() && st.error == null
         val status = when {
-            !hasBle() -> "Turn on the scale to weigh in from here. It needs Bluetooth (nearby devices) access."
+            !hasBle() -> "Weigh in right here: turn on the scale and allow Nearby devices."
             st.error != null -> st.error
             st.phase == Phase.CONNECTING -> "Connecting to the scale…"
             st.phase == Phase.CONNECTED && live?.stable != true -> "Connected. Stay on the scale until it finishes."
@@ -240,6 +240,8 @@ class MainActivity : ComponentActivity() {
             .put("hc", hc)
             .put("hcMsg", if (ui.saveToHc && hc == "ok") ui.hcMsg else "")
             .put("ask", st.error?.contains("off") == true)
+            .put("mac", ui.boundMac ?: "")
+            .put("saveHc", ui.saveToHc)
             .toString()
     }
 
@@ -356,8 +358,15 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface fun driveToken(interactive: Boolean) = runOnUiThread { this@MainActivity.driveToken(interactive) }
 
-        @JavascriptInterface fun openScale() = runOnUiThread {
-            startActivity(Intent(this@MainActivity, ScaleActivity::class.java))
+        @JavascriptInterface fun scaleLog(): String = vm.scale.state.value.let { st ->
+            (listOfNotNull(st.lastRaw.takeIf { it.isNotEmpty() }?.let { "Last ad: $it" }) + st.log).joinToString("\n")
+        }
+
+        @JavascriptInterface fun forgetScale() = runOnUiThread { vm.forgetScale() }
+
+        @JavascriptInterface fun setSaveToHc(on: Boolean) = runOnUiThread {
+            vm.setSaveToHc(on)
+            if (on && !vm.ui.value.hcGranted) hcLauncher.launch(vm.health.permissions)
         }
 
         @JavascriptInterface fun scaleState(): String = scaleJson()
