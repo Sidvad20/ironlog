@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // The scale is listened for whenever Iron Log is open, so stepping on it is all it takes.
-        if (hasBle()) vm.scale.start()
+        if (hasBle() && !store.scalePaused) vm.scale.start()
         vm.refresh()
         lifecycleScope.launch { vm.refreshHealth() }
         deliverScale()
@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
         val st = vm.scale.state.value
         val ui = vm.ui.value
         val live = st.live?.takeIf { it.weightKg > 0 }
-        val on = hasBle() && st.error == null
+        val on = hasBle() && st.error == null && !store.scalePaused
         val status = when {
             !hasBle() -> "Weigh in right here: turn on the scale and allow Nearby devices."
             st.error != null -> st.error
@@ -223,6 +223,7 @@ class MainActivity : ComponentActivity() {
                 "Saved." + if (ui.latest.fatPct != null) " Body fat ${"%.1f".format(ui.latest.fatPct)} %." else
                     if (ui.heightCm > 0) " No body fat this time: stand barefoot on the metal pads." else ""
             st.phase == Phase.SCANNING -> "Step on the scale."
+            store.scalePaused -> "Bluetooth is off for the scale. Tap Connect to weigh in."
             else -> "The scale is paused."
         }
         val hc = when {
@@ -242,7 +243,26 @@ class MainActivity : ComponentActivity() {
             .put("ask", st.error?.contains("off") == true)
             .put("mac", ui.boundMac ?: "")
             .put("saveHc", ui.saveToHc)
+            .put("bt", JSONObject()
+                .put("perm", hasBle())
+                .put("radio", adapterOn())
+                .put("paused", store.scalePaused)
+                .put("phase", st.phase.name.lowercase())
+                .put("seen", st.lastSeenMs / 5000 * 5000)
+                .put("type", (st.live?.family?.name ?: store.boundFamily)?.let(::familyName) ?: "")
+                .put("others", JSONArray(st.otherScales.toList())))
             .toString()
+    }
+
+    private fun adapterOn() = runCatching {
+        (getSystemService(BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true
+    }.getOrDefault(false)
+
+    private fun familyName(f: String) = when (f) {
+        "BROADCAST_V1", "BROADCAST_V2" -> "Broadcast (no pairing needed)"
+        "OKOK_V10", "OKOK_V11" -> "OKOK, connects"
+        "OKOK_CLOUD" -> "OKOK Cloud scale"
+        else -> f
     }
 
     private var lastPushed = ""
@@ -364,6 +384,21 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface fun forgetScale() = runOnUiThread { vm.forgetScale() }
 
+        /** Stop listening and drop any connection to the scale until the user turns it back on. */
+        @JavascriptInterface fun scalePause() = runOnUiThread {
+            store.scalePaused = true
+            vm.scale.stop()
+            vm.refresh()
+        }
+
+        @JavascriptInterface fun useScale(mac: String) = runOnUiThread {
+            if (android.bluetooth.BluetoothAdapter.checkBluetoothAddress(mac)) vm.useScale(mac)
+        }
+
+        @JavascriptInterface fun btSettings() = runOnUiThread {
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        }
+
         @JavascriptInterface fun setSaveToHc(on: Boolean) = runOnUiThread {
             vm.setSaveToHc(on)
             if (on && !vm.ui.value.hcGranted) hcLauncher.launch(vm.health.permissions)
@@ -372,11 +407,12 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun scaleState(): String = scaleJson()
 
         @JavascriptInterface fun scaleStart() = runOnUiThread {
+            store.scalePaused = false
             when {
                 !hasBle() -> bleLauncher.launch(blePermissions)
                 vm.scale.state.value.error?.contains("off") == true ->
                     runCatching { enableBluetooth.launch(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
-                else -> { vm.scale.stop(); vm.scale.start() }
+                else -> { vm.scale.stop(); vm.scale.start(); pushScale() }
             }
         }
 

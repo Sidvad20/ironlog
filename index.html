@@ -638,7 +638,7 @@ function goalCard(pts,edit=true){
    A finished weigh-in arrives through window.__scale and is saved like any other weigh-in. */
 let scale=null;
 try{if(window.Android?.scaleState)scale=JSON.parse(Android.scaleState())}catch(e){}
-const scaleShape=s=>s?[s.on,s.mac,JSON.stringify(s.profile),s.hc,s.saveHc,s.ask].join():'';
+const scaleShape=s=>s?[s.on,s.mac,JSON.stringify(s.profile),s.hc,s.saveHc,s.ask,btLink(s)[1],(s.bt?.others||[]).join(' '),s.bt?.type].join():'';
 let scaleOpen=false,scaleLog=false;
 window.__scaleLive=s=>{
   const before=scaleShape(scale);scale=s;
@@ -646,6 +646,7 @@ window.__scaleLive=s=>{
   if(k)tweenKg(s.kg||(Date.now()-savedAt<6000?shownKg:0));
   const l=document.getElementById('scalelive');if(l)l.dataset.state=liveState(s);
   if(m)m.textContent=s.status;
+  const sn=document.getElementById('btseen');if(sn&&s.bt?.seen)sn.textContent=ago(s.bt.seen);
   const lg=document.getElementById('scalelog');if(lg&&scaleLog)lg.textContent=Android.scaleLog();
   if(before!==scaleShape(s)&&tab==='Weight'&&!document.activeElement?.matches('input,textarea,select'))render();
 };
@@ -666,10 +667,49 @@ function profileForm(p,label){
   return[el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},h,y),sex,
     el('button',{className:p?'':'primary',textContent:label,onclick:()=>{const hv=+h.value,yv=+y.value,now=new Date().getFullYear();if(hv>=90&&hv<=230&&yv>=now-99&&yv<=now-6){document.activeElement?.blur();if(ready)save('profile',{...data.profile,male,h:hv,y:yv});Android.setScaleProfile(hv,yv,male)}else(hv>=90&&hv<=230?y:h).focus()}})];
 }
+/* Bluetooth connection: what the phone and the scale are doing, and the controls for it. */
+const ago=ms=>{const s=Math.round((Date.now()-ms)/1000);return s<15?'just now':s<90?'a minute ago':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' h ago':'over a day ago'};
+function btLink(s){
+  const b=s.bt||{};
+  if(!b.perm)return['off','Needs permission'];
+  if(!b.radio)return['off','Bluetooth off'];
+  if(b.paused)return['off','Disconnected'];
+  if(b.phase==='connected')return['on','Connected'];
+  if(b.phase==='connecting')return['busy','Connecting'];
+  if(b.phase==='scanning')return b.seen&&Date.now()-b.seen<20000?['on','Scale nearby']:['busy','Listening'];
+  return['off','Off'];
+}
+const btSeen=s=>s.bt?.seen?'Last heard from '+ago(s.bt.seen)+'.':s.mac?'Not heard from yet this time. Step on it to wake it.':'';
+function btSection(s){
+  const b=s.bt||{},[st,label]=btLink(s),wrap=el('div',{className:'bt'});
+  const row=(k,v,id)=>el('div',{className:'btrow'},el('span',{className:'mute',textContent:k}),el('span',{id:id||'',textContent:v}));
+  wrap.append(el('h3',{textContent:'Bluetooth'}),
+    row('Status',label),
+    row('Phone Bluetooth',!b.perm?'Not allowed yet':b.radio?'On':'Off'),
+    row('Paired scale',s.mac||'None yet'),
+    ...(s.mac&&b.type?[row('Type',b.type)]:[]),
+    ...(s.mac?[row('Last heard',b.seen?ago(b.seen):'Not yet','btseen')]:[]));
+  const acts=el('div',{className:'btacts'});
+  if(!b.perm||!b.radio||b.paused||!s.on)acts.append(el('button',{className:'primary',textContent:!b.perm?'Allow Nearby devices':!b.radio?'Turn on Bluetooth':'Connect',onclick:()=>Android.scaleStart()}));
+  else{
+    acts.append(el('button',{textContent:'Disconnect',onclick:()=>Android.scalePause()}));
+    acts.append(el('button',{textContent:'Reconnect',onclick:()=>Android.scaleStart()}));
+  }
+  wrap.append(acts);
+  if(s.mac){
+    const f=el('button',{className:'danger',textContent:'Remove this scale',onclick:()=>{if(f.dataset.armed){Android.forgetScale();return}f.dataset.armed=1;f.textContent='Tap again to remove';setTimeout(()=>{if(f.isConnected){delete f.dataset.armed;f.textContent='Remove this scale'}},4000)}});
+    wrap.append(f,el('p',{className:'mute',style:'font-size:13px',textContent:'Removing unpairs it from Iron Log. Your weigh-ins stay. The next scale you step on pairs automatically.'}));
+  }else wrap.append(el('p',{className:'mute',style:'font-size:13px',textContent:'No scale paired yet. Step on yours while this screen is open and it pairs.'}));
+  const others=(b.others||[]).filter(m=>m!==s.mac);
+  if(others.length)wrap.append(el('p',{className:'mute',textContent:'Other scales nearby'}),...others.map(m=>el('div',{className:'btrow'},el('span',{textContent:m}),el('button',{textContent:'Use this one',onclick:()=>Android.useScale(m)}))));
+  if(Android.btSettings)wrap.append(el('button',{textContent:'Open phone Bluetooth settings',onclick:()=>Android.btSettings()}));
+  return wrap;
+}
 function scaleCard(){
   if(!scale)return[];
   const s=scale,card=el('div',{className:'card'});
-  card.append(el('h2',{textContent:'Scale'}));
+  const[lk,lt]=btLink(s);
+  card.append(el('div',{className:'between'},el('h2',{textContent:'Scale'}),el('button',{className:'pill '+lk,textContent:lt,ariaLabel:'Bluetooth: '+lt+'. Show Bluetooth settings',onclick:()=>{scaleOpen=true;render();document.querySelector('.bt')?.scrollIntoView({behavior:'smooth',block:'center'})}})));
   cancelAnimationFrame(kgAnim);const lastKg=Date.now()-savedAt<6000?data['bw-'+iso(new Date())]?.kg||0:0;shownKg=s.kg||lastKg;
   const live=el('div',{className:'live'+(Date.now()-savedAt<6000?' saved':''),id:'scalelive'});live.dataset.state=liveState(s);
   live.innerHTML='<svg viewBox="0 0 160 160" aria-hidden="true"><circle class="trk" cx="80" cy="80" r="72"/><circle class="arc" cx="80" cy="80" r="72" pathLength="100"/><path class="tick" pathLength="1" d="M66 126l9 9 18-18"/></svg>';
@@ -681,14 +721,13 @@ function scaleCard(){
   if(s.hc==='ask'&&s.saveHc)card.append(el('button',{textContent:'Also save to Health Connect',onclick:()=>Android.healthConnect()}));
   if(s.hcMsg)card.append(el('p',{className:'mute',textContent:s.hcMsg}));
   // Settings, folded away until needed.
-  const box=el('details',{open:scaleOpen,ontoggle:()=>{scaleOpen=box.open;box.querySelector('summary .mute').textContent=box.open?'Hide':'Show'}},el('summary',{},el('span',{textContent:'Scale settings'}),el('span',{className:'mute',textContent:scaleOpen?'Hide':'Show'})));
+  const box=el('details',{open:scaleOpen,ontoggle:()=>{scaleOpen=box.open;box.querySelector('summary .mute').textContent=box.open?'Hide':'Show'}},el('summary',{},el('span',{textContent:'Bluetooth and scale settings'}),el('span',{className:'mute',textContent:scaleOpen?'Hide':'Show'})));
   const body=el('div',{style:'display:grid;gap:10px;margin-top:6px'});
-  if(s.profile)body.append(el('p',{className:'mute',textContent:'Your height, birth year and sex'}),...profileForm(s.profile,'Update'));
-  body.append(el('p',{className:'mute',textContent:s.mac?'Paired with scale '+s.mac+'.':'No scale paired yet. Step on yours and it pairs.'}));
-  if(s.mac){const f=el('button',{textContent:'Forget this scale',onclick:()=>{if(f.textContent!=='Tap again to forget'){f.textContent='Tap again to forget';return}Android.forgetScale()}});body.append(f)}
+  body.append(btSection(s));
+  if(s.profile)body.append(el('h3',{textContent:'You'}),el('p',{className:'mute',textContent:'Your height, birth year and sex'}),...profileForm(s.profile,'Update'));
   if(s.hc!=='none'){
     const t=el('div',{className:'chips'},...[['Save to Health Connect',true],['Off',false]].map(([l,v])=>{const b=el('button',{textContent:l,onclick:()=>{if(v!==!!s.saveHc)Android.setSaveToHc(v)}});b.setAttribute('aria-pressed',v===!!s.saveHc);return b}));
-    body.append(el('p',{className:'mute',textContent:'Saves weight, body fat, lean mass, bone, water and BMR to Health Connect.'}),t);
+    body.append(el('h3',{textContent:'Health Connect'}),el('p',{className:'mute',textContent:'Saves weight, body fat, lean mass, bone, water and BMR to Health Connect.'}),t);
     if(s.saveHc&&s.hc==='ask')body.append(el('button',{className:'primary',textContent:'Allow Health Connect access',onclick:()=>Android.healthConnect()}));
   }
   const pre=el('pre',{id:'scalelog',hidden:!scaleLog,textContent:scaleLog?Android.scaleLog():'',style:'white-space:pre-wrap;font-size:11px;color:var(--mute);margin:0;max-height:260px;overflow:auto'});
@@ -1097,6 +1136,21 @@ pre#scalelog{background:#0a0908;border-radius:10px;padding:8px}
 @keyframes spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
 @keyframes tick{to{stroke-dashoffset:0}}
 @keyframes pop{40%{transform:scale(1.04)}}
+/* bluetooth */
+.pill{min-height:32px;padding:3px 12px 3px 10px;border-radius:999px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:7px;background:#1d1b17!important;border:1px solid var(--line)!important;color:var(--mute)}
+.pill::before{content:'';width:8px;height:8px;border-radius:50%;background:#6f6859}
+.pill.on{color:var(--good)}.pill.on::before{background:var(--good);box-shadow:0 0 8px var(--good)}
+.pill.busy{color:var(--accent)}.pill.busy::before{background:var(--accent);animation:blink 1.2s ease-in-out infinite}
+.pill.off{color:var(--bad)}.pill.off::before{background:var(--bad)}
+@keyframes blink{50%{opacity:.25}}
+.card h3{font:600 13px var(--head);letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:10px 0 0}
+.bt{display:grid;gap:8px}
+.btrow{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:6px;font-variant-numeric:tabular-nums}
+.btrow>span:last-child{text-align:right}
+.btacts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btacts>:only-child{grid-column:1/-1}
+.card button.danger{color:var(--bad)}
+@media (prefers-reduced-motion:reduce){.pill.busy::before{animation:none}}
 /* chart */
 .chips.metrics{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;margin-inline:-2px;padding:2px}
 .chips.metrics::-webkit-scrollbar{display:none}

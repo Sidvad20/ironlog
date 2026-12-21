@@ -36,6 +36,11 @@ class Store(context: Context) {
         get() = prefs.getString("family", null)
         set(v) = prefs.edit().putString("family", v).apply()
 
+    /** The user turned Bluetooth listening off in the Scale card; stays off until they turn it back on. */
+    var scalePaused: Boolean
+        get() = prefs.getBoolean("paused", false)
+        set(v) = prefs.edit().putBoolean("paused", v).apply()
+
     var saveToHealthConnect: Boolean
         get() = prefs.getBoolean("hc", true)
         set(v) = prefs.edit().putBoolean("hc", v).apply()

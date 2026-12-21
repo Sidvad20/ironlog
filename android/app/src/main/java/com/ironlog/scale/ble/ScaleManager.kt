@@ -31,6 +31,8 @@ data class ScaleState(
     val log: List<String> = emptyList(),
     val otherScales: Set<String> = emptySet(),
     val error: String? = null,
+    /** When the paired scale was last heard from, in ms. 0 = not this session. */
+    val lastSeenMs: Long = 0,
 )
 
 /** A finished weigh-in, straight from the scale, before body composition is worked out. */
@@ -89,8 +91,17 @@ class ScaleManager(
     fun stop() {
         wanted = false
         stopScan()
+        if (gatt != null) log("Disconnected from the scale")
         closeGatt()
         _state.update { it.copy(phase = Phase.OFF, live = null) }
+    }
+
+    /** After the paired scale changes: drop the old connection and the list of other scales, then listen again if we were. */
+    fun restart() {
+        val was = wanted
+        stop()
+        _state.update { it.copy(otherScales = emptySet(), lastSeenMs = 0) }
+        if (was) start()
     }
 
     private fun startScan() {
@@ -129,7 +140,7 @@ class ScaleManager(
             }
             val raw = ScaleProtocol.manufacturerPayloads(bytes).joinToString(" | ") { ScaleProtocol.hex(it) }
             if (raw != _state.value.lastRaw) log("Ad ${frame.family}: $raw")
-            _state.update { it.copy(live = frame, liveMac = mac, lastRaw = raw) }
+            _state.update { it.copy(live = frame, liveMac = mac, lastRaw = raw, lastSeenMs = System.currentTimeMillis()) }
 
             if (!frame.family.needsConnection) {
                 if (frame.stable && frame.weightKg > 0) {
