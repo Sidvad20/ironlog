@@ -163,6 +163,169 @@ body{background:radial-gradient(120% 50% at 50% 105%,rgba(216,192,140,.16),trans
 <nav class="tabs" id="tabs"></nav>
 </div>
 <script>
+/* ---- Molten gold ----
+   A pool of gold sits behind the tab bar on Today. Every finished set drops gold into it and lifts the level.
+   It is a row of springs, so it ripples to touch, sloshes on scroll and leans with the phone. It sleeps when still. */
+const pool=(()=>{
+  const calm=matchMedia('(prefers-reduced-motion:reduce)'),N=72,h=new Float32Array(N),v=new Float32Array(N);
+  const cv=document.createElement('canvas');cv.id='pool';cv.setAttribute('aria-hidden','true');document.body.prepend(cv);
+  const g=cv.getContext('2d');
+  let W=0,H=0,D=1,on=false,run=0,lvl=0,goal=0,lean=0,leanTo=0,t0=0,still=0,ph=0;
+  const STEP=11,base=()=>document.getElementById('dock').offsetHeight+30;
+  const size=()=>{D=Math.min(2,devicePixelRatio||1);W=innerWidth;H=Math.round(innerHeight*.62);cv.width=W*D;cv.height=H*D;cv.style.height=H+'px'};
+  const height=n=>Math.min(H*.86,base()+STEP*Math.min(n,8)+(STEP*.55)*Math.max(0,n-8));
+  const surf=i=>lvl+38*Math.tanh(h[i]/38)+lean*(i/(N-1)-.5)*W;
+  const topAt=x=>innerHeight-surf(Math.max(0,Math.min(N-1,Math.round(x/W*(N-1)))));
+  function tick(t){
+    const dt=Math.min(2,(t-t0)/16.7||1);t0=t;ph+=.018*dt;
+    lvl+=(goal-lvl)*(1-Math.pow(.94,dt));const pl=lean;lean+=(leanTo-lean)*(1-Math.pow(.9,dt));const dl=lean-pl;
+    let e=Math.abs(goal-lvl)+Math.abs(leanTo-lean)*400;
+    for(let s=0;s<2;s++){
+      for(let i=0;i<N;i++){const l=h[i?i-1:0],r=h[i<N-1?i+1:N-1];v[i]+=((l+r-2*h[i])*.23-h[i]*.006)*dt*.8;v[i]*=Math.pow(.985,dt)}
+      let p=v[0];for(let i=0;i<N;i++){const c=v[i],n=v[i<N-1?i+1:i];v[i]+=(p+n-2*c)*.16;p=c;h[i]+=v[i]*dt*.8}
+    }
+    for(let i=0;i<N;i++){v[i]+=dl*(i/(N-1)-.5)*W*.12;h[i]=Math.max(-90,Math.min(90,h[i]));e+=Math.abs(h[i])*.05+Math.abs(v[i])*.2}
+    draw();
+    still=e<.35?still+1:0;
+    run=on&&still<24||lvl>1&&!on?requestAnimationFrame(tick):0;
+    if(!run&&!on)g.clearRect(0,0,cv.width,cv.height);
+  }
+  const Y=(i,off,amp,k)=>H-surf(i)+off+(amp?Math.sin(i*k+ph*2)*amp:0),X=i=>i/(N-1)*W;
+  function edge(off,amp,k){g.moveTo(-4,Y(0,off,amp,k));for(let i=0;i<N-1;i++)g.quadraticCurveTo(X(i),Y(i,off,amp,k),(X(i)+X(i+1))/2,(Y(i,off,amp,k)+Y(i+1,off,amp,k))/2);g.lineTo(W+4,Y(N-1,off,amp,k))}
+  function path(off,amp,k){g.beginPath();edge(off,amp,k);g.lineTo(W+4,H);g.lineTo(-4,H);g.closePath()}
+  function metal(a,c,dim){const m=g.createLinearGradient(0,0,W,0),at=x=>Math.max(0,Math.min(1,x));
+    m.addColorStop(0,dim?'#6b532a':'#a98a50');m.addColorStop(at(c-.28),dim?'#8d7140':'#d2b478');m.addColorStop(at(c),dim?'#c9a968':'#f3dfae');m.addColorStop(at(c+.3),dim?'#86693a':'#cdae70');m.addColorStop(1,dim?'#5f4a24':'#9c7e45');return m}
+  function draw(){
+    g.setTransform(D,0,0,D,0,0);g.clearRect(0,0,W,H);if(lvl<1)return;
+    const top=H-lvl,c=.5+Math.max(-.35,Math.min(.35,lean*1.8)),deep=(y0,y1)=>{const s=g.createLinearGradient(0,y0,0,y1);s.addColorStop(0,'rgba(12,7,0,0)');s.addColorStop(.12,'rgba(12,7,0,.22)');s.addColorStop(.38,'rgba(9,5,0,.68)');s.addColorStop(.75,'rgba(4,2,0,.92)');s.addColorStop(1,'#000');return s};
+    /* warm light the pool throws up into the black */
+    const gl=g.createLinearGradient(0,top-90,0,top+10);gl.addColorStop(0,'rgba(216,192,140,0)');gl.addColorStop(1,'rgba(216,192,140,.15)');g.fillStyle=gl;g.fillRect(0,top-90,W,130);
+    /* a second swell behind, then the metal itself: a bright band slides as the phone leans */
+    path(-5,3,.17);g.fillStyle=metal(1,1-c,true);g.globalAlpha=.55;g.fill();g.globalAlpha=1;
+    path(0,0,0);g.fillStyle=metal(1,c,false);g.fill();
+    g.save();path(0,0,0);g.clip();g.translate(0,0);g.fillStyle=deep(top-6,Math.min(H,top+175));g.fillRect(0,0,W,H);
+    /* soft reflections under the skin */
+    g.globalCompositeOperation='lighter';g.lineWidth=5;g.strokeStyle='rgba(255,226,160,.10)';g.beginPath();edge(13,3.5,.21);g.stroke();g.lineWidth=2.5;g.strokeStyle='rgba(255,226,160,.09)';g.beginPath();edge(27,4.5,.15);g.stroke();
+    g.restore();
+    const ln=g.createLinearGradient(0,0,W,0),at=x=>Math.max(0,Math.min(1,x));ln.addColorStop(0,'rgba(255,240,205,.35)');ln.addColorStop(at(c),'#fffaf0');ln.addColorStop(1,'rgba(255,240,205,.35)');
+    g.beginPath();edge(.7,0,0);g.lineWidth=1.5;g.strokeStyle=ln;g.shadowColor='rgba(243,220,165,.85)';g.shadowBlur=12*D;g.stroke();g.shadowBlur=0;
+  }
+  const wake=()=>{still=0;if(calm.matches){lvl=on?goal:0;h.fill(0);draw();return}if(!run){t0=performance.now();run=requestAnimationFrame(tick)}};
+  function poke(x,f=9,w=3){if(!on||calm.matches)return;const c=x/W*(N-1);for(let i=0;i<N;i++){const d=(i-c)/w;v[i]-=f*Math.exp(-d*d)}wake()}
+  function set(show,n){
+    const first=show&&!on;if(!W)size();on=show;sets=n;goal=show?height(n):0;listen(show);
+    if(first||goal!==lvl||!show&&lvl>1)wake();
+  }
+  const tilt=e=>{const a=screen.orientation?.angle||0;if(e.gamma==null||a)return;const to=Math.max(-.2,Math.min(.2,Math.sin(e.gamma*Math.PI/180)*.3));if(Math.abs(to-leanTo)>.004){leanTo=to;wake()}};
+  let hearing=false;
+  function listen(y){if(y===hearing||calm.matches)return;hearing=y;(y?addEventListener:removeEventListener)('deviceorientation',tilt);if(!y)leanTo=0}
+  let sy=0;addEventListener('scroll',()=>{const d=scrollY-sy;sy=scrollY;if(on&&Math.abs(d)>3){const f=Math.max(-2.2,Math.min(2.2,d*.05));for(let i=0;i<N;i++)v[i]+=f*Math.sin(i/(N-1)*Math.PI*3);wake()}},{passive:true});
+  let lx=0;const touch=e=>{if(!on||e.target.closest?.('button,input,select,.card'))return;if(e.type==='pointermove'&&(!e.buttons||Math.abs(e.clientX-lx)<14))return;lx=e.clientX;if(e.clientY>topAt(e.clientX)-60)poke(e.clientX,e.type==='pointerdown'?8:3.5)};
+  addEventListener('pointerdown',touch,{passive:true});addEventListener('pointermove',touch,{passive:true});
+  addEventListener('resize',()=>{size();if(on)wake()});
+  /* the rest timer opening or closing moves the dock, so the surface moves with it */
+  let sets=0;new ResizeObserver(()=>{if(on){goal=height(sets);wake()}}).observe(document.getElementById('dock'));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelAnimationFrame(run);run=0}else if(on)wake()});
+  return{set,poke,topAt,awake:()=>!!run,level:()=>lvl};
+})();
+/* ---- Motion: liquid tab droplet, glass lens, staged entrances, tick splash. Everything stops under reduced motion. ---- */
+const fx=(()=>{
+  const calm=matchMedia('(prefers-reduced-motion:reduce)'),q=id=>document.getElementById(id);
+  const GLIDE='cubic-bezier(.2,.9,.25,1)',SPRING='cubic-bezier(.3,1.45,.45,1)';
+  const drop=document.createElement('i');drop.className='drop';drop.style.position='absolute';drop.setAttribute('aria-hidden','true');
+  let shown=null,at=null,layer=null;
+  const introLeft=()=>calm.matches?0:Math.max(0,1650-performance.now());
+  const place=(l,w)=>{drop.style.left=l+'px';drop.style.width=w+'px'};
+  /* The droplet stretches across to the new tab, then snaps back into shape. */
+  function dock(){
+    const bar=q('tabs'),b=bar.querySelector('[aria-pressed="true"]');bar.prepend(drop);
+    if(!b)return;
+    const to={l:b.offsetLeft,w:b.offsetWidth};place(to.l,to.w);
+    if(at&&Math.abs(at.l-to.l)>1&&!calm.matches){
+      const l=Math.min(at.l,to.l),w=Math.max(at.l+at.w,to.l+to.w)-l,far=w>to.w*2.4;
+      drop.animate([{left:at.l+'px',width:at.w+'px',transform:'none',easing:'cubic-bezier(.5,0,.6,1)'},
+        {left:l+'px',width:w+'px',transform:'scaleY('+(far?.74:.84)+')',offset:.36,easing:'cubic-bezier(.2,.8,.3,1)'},
+        {left:to.l+'px',width:to.w+'px',transform:'scale(.93,1.1)',offset:.72},
+        {left:to.l+'px',width:to.w+'px',transform:'none'}],{duration:far?620:520});
+      b.querySelector('svg')?.animate([{transform:'none'},{transform:'translateY(-3px) scale(1.16)',offset:.55},{transform:'none'}],{duration:560,easing:GLIDE});
+    }
+    at=to;
+  }
+  /* Panels rise in one after another, from the side you are heading to. Only when the tab changes. */
+  function enter(tab,order){
+    const wait=introLeft(),moved=shown!==tab;
+    if(!moved&&!wait)return;
+    const dir=shown===null||!moved?0:Math.sign(order.indexOf(tab)-order.indexOf(shown));shown=tab;
+    const view=q('view');
+    view.querySelector('.brand')?.classList.add('shine');
+    if(calm.matches||!view.animate)return;
+    [...view.children].slice(0,9).forEach((n,i)=>n.animate([{opacity:0,transform:`translate(${dir*34}px,${dir?10:22}px) scale(.965)`},{opacity:1,transform:'none'}],{duration:620,delay:wait+i*55,easing:GLIDE,fill:'backwards'}));
+    for(const n of view.querySelectorAll('.num:not(#scalekg)'))count(n,wait);
+  }
+  function count(n,wait){
+    const end=n.textContent,v=parseFloat(end);if(!(v>0))return;
+    const dp=(end.split('.')[1]||'').length,t0=performance.now()+wait;let mine=end;
+    const step=t=>{if(!n.isConnected||n.textContent!==mine)return;const p=Math.min(1,Math.max(0,(t-t0)/850));mine=p<1?(v*(.86+.14*(1-Math.pow(1-p,4)))).toFixed(dp):end;n.textContent=mine;if(p<1)requestAnimationFrame(step)};
+    requestAnimationFrame(step);
+  }
+  const willMove=tab=>shown!==tab;
+  /* A finished set throws off a few drops of gold; a finished exercise gets a glint across the glass. */
+  function splash(b){
+    if(calm.matches)return;
+    if(!layer){layer=document.createElement('div');layer.className='fxlayer';layer.setAttribute('aria-hidden','true');document.body.append(layer)}
+    const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+    const put=(cls,s,frames,ms)=>{const i=document.createElement('i');i.className=cls;i.style.cssText=`left:${x-s/2}px;top:${y-s/2}px;width:${s}px;height:${s}px`;layer.append(i);const a=i.animate(frames,{duration:ms,easing:'cubic-bezier(.15,.8,.3,1)',fill:'forwards'});a.onfinish=()=>i.remove()};
+    put('rip',52,[{transform:'scale(.6)',opacity:.9},{transform:'scale(2.1)',opacity:0}],620);
+    for(let k=0;k<11;k++){const a=k/11*6.283+Math.random()*.4,d=38+Math.random()*34,s=4+Math.random()*6;
+      put('',s,[{transform:'none',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px) scale(1)`,opacity:1,offset:.55},{transform:`translate(${Math.cos(a)*d*1.12}px,${Math.sin(a)*d+20}px) scale(.1)`,opacity:0}],720+Math.random()*180)}
+    for(let k=0;k<4;k++){const s=9-k*1.5,to=x+(Math.random()-.5)*70,fall=Math.max(40,pool.topAt(to)-y),ms=430+k*75+fall*.35,i=document.createElement('i');
+      i.style.cssText=`left:${x-s/2}px;top:${y-s/2}px;width:${s}px;height:${s*1.35}px`;layer.append(i);
+      const a=i.animate([{transform:'none',easing:'cubic-bezier(.2,.7,.6,1)'},{transform:`translate(${(to-x)*.45}px,-${26+k*7}px)`,offset:.3,easing:'cubic-bezier(.5,0,.95,.6)'},{transform:`translate(${to-x}px,${fall}px) scaleY(1.5)`}],{duration:ms,delay:k*40});
+      a.onfinish=()=>{i.remove();pool.poke(to,k?5:11,k?3:4.5)}}
+    const card=b.closest('.card'),ticks=[...card.querySelectorAll('.row button')];
+    if(ticks.every(t=>t.classList.contains('ok'))){const g=document.createElement('span');g.className='glint';card.append(g);setTimeout(()=>g.remove(),1300)}
+  }
+  document.addEventListener('click',e=>{const b=e.target.closest?.('.row button.ok');if(b)splash(b)});
+  /* Light under the finger. */
+  let lit=null;
+  const light=e=>{const c=e.target.closest?.('.card,#tabs');if(lit&&lit!==c)lit.classList.remove('lit');lit=c;if(!c)return;const r=c.getBoundingClientRect();c.style.setProperty('--mx',e.clientX-r.left+'px');c.style.setProperty('--my',e.clientY-r.top+'px');c.classList.add('lit')};
+  const dark=()=>{lit?.classList.remove('lit');lit=null};
+  document.addEventListener('pointerdown',light,{passive:true});
+  document.addEventListener('pointermove',e=>{if(lit)light(e)},{passive:true});
+  for(const ev of['pointerup','pointercancel'])document.addEventListener(ev,dark,{passive:true});
+  /* Slide a finger along the bar and the droplet comes with it. */
+  function drag(){
+    const bar=q('tabs');let x0=null,on=false;
+    const nearest=x=>[...bar.querySelectorAll('button')].reduce((a,b)=>{const c=n=>{const r=n.getBoundingClientRect();return Math.abs(r.left+r.width/2-x)};return c(b)<c(a)?b:a});
+    bar.addEventListener('pointerdown',e=>{if(e.isPrimary){x0=e.clientX;on=false}});
+    bar.addEventListener('pointermove',e=>{
+      if(x0===null)return;
+      if(!on){if(Math.abs(e.clientX-x0)<10)return;on=true;bar.setPointerCapture(e.pointerId);drop.getAnimations().forEach(a=>a.cancel())}
+      const w=at?.w||60,l=Math.max(5,Math.min(bar.clientWidth-w-5,e.clientX-bar.getBoundingClientRect().left-w/2));
+      drop.style.transform='scale(1.06,1.08)';place(l,w);at={l,w};
+    });
+    const end=e=>{if(x0===null)return;x0=null;drop.style.transform='';if(!on)return;on=false;if(e.type==='pointerup')nearest(e.clientX).click();else dock()};
+    bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);
+  }
+  /* Real refraction at the rim of the tab bar. Chromium only (the Android app); Safari keeps the frosted blur. */
+  let lensKey='';
+  function lens(){
+    const bar=q('tabs'),W=bar.offsetWidth,H=bar.offsetHeight,key=W+'x'+H;
+    if(!/Chrom(e|ium)\//.test(navigator.userAgent)||!W||!H||key===lensKey)return;lensKey=key;
+    const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),im=g.createImageData(W,H),R=H/2,bez=Math.min(26,R);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const cx=Math.max(R,Math.min(W-R,x+.5)),dx=x+.5-cx,dy=y+.5-R,d=Math.hypot(dx,dy)||1,depth=R-d,k=depth<bez?Math.pow(1-Math.max(0,depth)/bez,2):0,o=(y*W+x)*4;
+      im.data[o]=128-dx/d*k*127;im.data[o+1]=128-dy/d*k*127;im.data[o+2]=128;im.data[o+3]=255}
+    g.putImageData(im,0,0);
+    let s=q('lensbox');if(!s){s=document.createElement('div');s.id='lensbox';s.setAttribute('aria-hidden','true');s.style.cssText='position:absolute;width:0;height:0;overflow:hidden';document.body.append(s)}
+    s.innerHTML=`<svg width="0" height="0"><filter id="lens" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}" color-interpolation-filters="sRGB"><feImage href="${c.toDataURL()}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="46" xChannelSelector="R" yChannelSelector="G"/></filter></svg>`;
+    q('dock').classList.add('lens');
+  }
+  addEventListener('resize',()=>{at=null;dock();lens()});
+  return{dock,enter,willMove,drag,lens};
+})();
+</script>
+<script>
 const WD=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 let editing=false,month=null,picked=null,openEx=null,data={},col=null,ready=false,tab='Today';
 const $=id=>document.getElementById(id);
@@ -408,8 +571,14 @@ function render(){
   if(tab==='Scale'&&!scale)tab='Weight';
   $('tabs').style.gridTemplateColumns='repeat('+TABS().length+',1fr)';
   $('tabs').replaceChildren(...TABS().map(t=>{const b=el('button',{onclick:()=>{tab=t;editing=false;render()}});b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+ICONS[t]+'"/></svg>';b.append(el('span',{textContent:t}));b.setAttribute('aria-pressed',t===tab);if(t===tab)b.setAttribute('aria-current','page');return b}));
+  fx.dock();if(fx.willMove(tab))lastChart='';
   $('view').replaceChildren(...({Today:viewToday,Weight:viewWeight,Scale:viewScale,History:viewHistory,Profile:viewProfile}[tab])());
+  fx.enter(tab,TABS());fx.lens();pourPool();
 }
+fx.drag();
+/* The pool shows on Today only; its level is that day's finished sets. */
+function pourPool(){pool.set(tab==='Today',Object.values(data['w-'+sel]?.ex||{}).flat().filter(Boolean).length)}
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches)setTimeout(()=>{if(tab==='Today')pool.poke(innerWidth/2,15,6)},1900);
 
 const LIB={
 Chest:'Bench press;Incline bench press;Dumbbell press;Incline dumbbell press;Chest fly;Cable crossover;Pec deck;Push-up;Chest press machine;Dips',
@@ -458,8 +627,8 @@ function viewToday(){
   const now=iso(new Date());
   const go=d=>{if(!d||d>now)return;sel=d;openEx=null;query='';render();scrollTo(0,0)};
   const pick=el('input',{type:'date',id:'when',value:date,max:now,ariaLabel:'Choose date',onchange:()=>go(pick.value),onclick:()=>{try{pick.showPicker()}catch(e){}}});
-  const label=(date===now?'Today':new Date(date+'T00:00').toLocaleDateString('en-IN',{weekday:'short'}))+' · '+new Date(date+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' ▾';
-  const bar=el('div',{className:'datebar'},el('button',{textContent:'‹',ariaLabel:'Previous day',onclick:()=>go(shift(date,-1))}),el('div',{className:'when'},el('h2',{textContent:label}),pick),el('button',{textContent:'›',ariaLabel:'Next day',disabled:date>=now,onclick:()=>go(shift(date,1))}));
+  const label=(date===now?'Today':new Date(date+'T00:00').toLocaleDateString('en-IN',{weekday:'short'}))+' · '+new Date(date+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+  const bar=el('div',{className:'datebar'},el('button',{textContent:'‹',ariaLabel:'Previous day',onclick:()=>go(shift(date,-1))}),el('div',{className:'when'},el('h2',{},label,el('i',{textContent:'▾',ariaHidden:'true'})),pick),el('button',{textContent:'›',ariaLabel:'Next day',disabled:date>=now,onclick:()=>go(shift(date,1))}));
   hero=el('div',{className:'hero'},el('div',{className:'brand',textContent:'Iron Log'}),box,results);
   hero.classList.toggle('mid',!query&&!names.length);
   $('view').classList.toggle('idle',!query&&!names.length);
@@ -491,7 +660,7 @@ function viewToday(){
         save('w-'+date,{...cur,name:cur.note?cur.name:groups.join(' + ')||'Workout',ex});
       };
       for(const f of inputs)f.onchange=()=>{if(data['w-'+date]?.ex[name]?.[i])write(true)};
-      const tick=el('button',{textContent:'✓',className:s?'ok':'',disabled:!ready,ariaLabel:'Mark set done',onclick:()=>{const on=!data['w-'+date]?.ex[name]?.[i];write(on);tick.className=on?'ok pulse':'';count.textContent=done()+'/'+total;if(on&&type!=='cardio')startRest()}});
+      const tick=el('button',{textContent:'✓',className:s?'ok':'',disabled:!ready,ariaLabel:'Mark set done',onclick:()=>{const on=!data['w-'+date]?.ex[name]?.[i];write(on);tick.className=on?'ok pulse':'';setTimeout(pourPool,on?620:0);count.textContent=done()+'/'+total;if(on&&type!=='cardio')startRest()}});
       rows.append(el('div',{className:'row'+(cols.length<2?' one':'')},el('span',{textContent:i+1}),...inputs,tick));
     };
     for(let i=0;i<total;i++)addRow(i);
@@ -742,7 +911,7 @@ function scaleCard(){
   card.append(el('div',{className:'between'},el('h2',{textContent:'Scale'}),el('button',{className:'pill '+lk,textContent:lt,ariaLabel:'Bluetooth: '+lt+'. Show Bluetooth settings',onclick:()=>document.getElementById('scaleset')?.scrollIntoView({behavior:'smooth',block:'start'})})));
   cancelAnimationFrame(kgAnim);const lastKg=Date.now()-savedAt<6000?data['bw-'+iso(new Date())]?.kg||0:0;shownKg=s.kg||lastKg;
   const live=el('div',{className:'live'+(Date.now()-savedAt<6000?' saved':''),id:'scalelive'});live.dataset.state=liveState(s);
-  live.innerHTML='<svg viewBox="0 0 160 160" aria-hidden="true"><circle class="trk" cx="80" cy="80" r="72"/><circle class="arc" cx="80" cy="80" r="72" pathLength="100"/><path class="tick" pathLength="1" d="M66 126l9 9 18-18"/></svg>';
+  live.innerHTML='<svg viewBox="0 0 160 160" aria-hidden="true"><circle class="trk" cx="80" cy="80" r="72"/><circle class="arc" cx="80" cy="80" r="72" pathLength="100"/><path class="tick" pathLength="1" d="M66 126l9 9 18-18"/></svg><span class="liq" aria-hidden="true"><i></i><i></i></span>';
   live.append(el('div',{},el('span',{className:'num',id:'scalekg',textContent:shownKg?shownKg.toFixed(1):'–'}),el('span',{className:'mute',textContent:' kg'})));
   card.append(live);
   card.append(el('p',{className:'mute',id:'scalemsg',style:'text-align:center',textContent:s.status}));
@@ -1235,4 +1404,84 @@ pre#scalelog{background:#0a0908;border-radius:10px;padding:8px}
 @keyframes breathe{50%{transform:scale(1.5);opacity:.08}}
 @media (max-width:380px){.compwrap{grid-template-columns:1fr}.comp{max-width:170px;justify-self:center}}
 @media (prefers-reduced-motion:reduce){.comp .seg,.live.saved,.live.saved .tick,.chart .trend.in,.chart .area.in,.chart .halo{animation:none}.live.saved .tick{stroke-dashoffset:0}.live[data-state=measuring] .arc{animation:none}}
+</style><style>
+/* ---- Liquid Glass on AMOLED black: one material, one set of springs ---- */
+#view{margin-inline:-16px;padding-inline:16px;overflow-x:clip}
+main{grid-template-columns:minmax(0,1fr)}#view{grid-template-columns:minmax(0,1fr)!important}.card{grid-template-columns:minmax(0,1fr)}
+@media (max-width:300px){.compwrap,.stats,#view [style*='1fr 1fr']{grid-template-columns:minmax(0,1fr)!important}.datebar{grid-template-columns:32px minmax(0,1fr) 32px}.datebar h2{font-size:26px}.tabs svg{width:18px;height:18px}.tabs button{font-size:10px;padding:2px}}
+#pool{position:fixed;left:0;bottom:0;width:100%;z-index:-1;pointer-events:none}
+:root{--glass:linear-gradient(165deg,rgba(255,244,214,.10),rgba(255,244,214,.028) 42%,rgba(216,192,140,.06));
+--well:rgba(255,244,214,.065);--rim:linear-gradient(150deg,rgba(255,243,214,.62),rgba(255,243,214,.10) 26%,rgba(255,243,214,.05) 66%,rgba(216,192,140,.46));
+--gold:linear-gradient(170deg,#f3e2b8,#d8c08c 48%,#c2a669);--spring:cubic-bezier(.3,1.7,.45,1);--glide:cubic-bezier(.2,.9,.25,1);interpolate-size:allow-keywords}
+body{background:none}
+.card,.scalehero{position:relative;background:var(--glass)!important;border-radius:26px;padding:18px;box-shadow:none}
+.card::before,#dock>.tabs::before,#timer::before,.hero #find,.poster::before{pointer-events:none}
+.card::before,#dock>.tabs::before,#timer::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;background:var(--rim);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.hero #find{pointer-events:auto}
+/* light follows the finger across the glass */
+.card::after,#dock>.tabs::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .5s;
+  background:radial-gradient(190px circle at var(--mx,50%) var(--my,50%),rgba(255,240,205,.17),transparent 70%)}
+.card.lit::after,#dock>.tabs.lit::after{opacity:1;transition-duration:.12s}
+.scalehero{background:radial-gradient(70% 55% at 50% 48%,rgba(216,192,140,.12),transparent 70%),var(--glass)!important}
+/* over the pool, cards keep a solid black base so text stays readable */
+header.home~#view .card{background:var(--glass),#060504!important}
+main:has(header.home)+#dock::before{display:none}
+/* wells, buttons, chips */
+.card input,.card select,.card textarea{background:var(--well);border-color:rgba(255,243,214,.34);border-radius:16px}
+.row input{font:600 25px var(--serif);font-variant-numeric:lining-nums tabular-nums}
+.card button:not(.primary):not(.ok):not(.pill):not(.linkish){background:var(--well);border:1px solid rgba(255,243,214,.10);border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,250,235,.16)}
+.row button{border-radius:16px}
+.row button:not(.ok){color:#8d836d!important}
+.primary,.row button.ok{background:var(--gold);border-color:transparent;color:var(--on);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 6px 22px rgba(216,192,140,.22)}
+.chips button:not([aria-pressed="true"]){-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--well)}
+.card .chips button[aria-pressed="true"][aria-pressed]:not(.primary):not(.ok):not(.pill){background:var(--gold);color:var(--on);border-radius:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.65)}
+.card .chips button:not(.primary):not(.ok):not(.pill){border-radius:22px}
+details.card>.between:last-child{margin-top:8px}
+details.card>.between:last-child button:last-child:not(:first-child):not(.primary):not(.ok):not(.pill):not(.linkish){background:none;border-color:transparent;box-shadow:none;color:var(--mute);font-weight:500}
+.comp text.big,.stat .v,.legend b{font-variant-numeric:lining-nums tabular-nums}
+#find,.hero.mid #find{-webkit-backdrop-filter:none;backdrop-filter:none;height:54px;border-radius:999px;border:1px solid rgba(216,192,140,.34);
+  background:linear-gradient(170deg,rgba(255,244,214,.13),rgba(255,244,214,.03) 45%,rgba(216,192,140,.08));box-shadow:inset 0 1px 0 rgba(255,250,235,.30),inset 0 -1px 0 rgba(216,192,140,.16);transition:border-color .3s,box-shadow .4s}
+#find:focus,.hero.mid #find:focus{border-color:var(--accent);box-shadow:inset 0 1px 0 rgba(255,250,235,.4),0 0 0 4px rgba(216,192,140,.12),0 0 34px rgba(216,192,140,.18)}
+.datebar h2 i{font:500 .5em var(--body);font-style:normal;color:var(--accent);margin-left:.45em;vertical-align:.22em}
+/* dock */
+#dock::before{content:'';position:absolute;inset:-14px 0 0;z-index:-1;background:linear-gradient(transparent 35%,#000 92%);pointer-events:none}
+#dock>.tabs,#timer{position:relative;border:0;background:linear-gradient(165deg,rgba(60,54,42,.50),rgba(14,12,9,.46) 45%,rgba(48,42,29,.50));
+  -webkit-backdrop-filter:blur(9px) saturate(170%);backdrop-filter:blur(9px) saturate(170%);box-shadow:inset 0 0 14px rgba(255,243,214,.05),0 12px 34px rgba(0,0,0,.6)}
+#dock.lens>.tabs{-webkit-backdrop-filter:blur(2.5px) url(#lens) saturate(170%);backdrop-filter:blur(2.5px) url(#lens) saturate(170%)}
+#dock>.tabs{touch-action:none;-webkit-user-select:none;user-select:none}
+.tabs button{position:relative;z-index:1;transition:color .3s,transform .4s var(--spring)}
+.tabs button[aria-pressed="true"]{background:none;box-shadow:none}
+.drop{position:absolute;top:5px;bottom:5px;border-radius:34px;pointer-events:none;
+  background:linear-gradient(175deg,rgba(255,240,205,.36),rgba(216,192,140,.13) 52%,rgba(216,192,140,.26));
+  box-shadow:inset 0 1.5px 1px rgba(255,250,235,.62),inset 0 -1px 1px rgba(255,240,205,.28),inset 0 0 12px rgba(255,240,205,.14),0 4px 18px rgba(216,192,140,.18)}
+/* springs */
+button{transition:transform .45s var(--spring),background-color .3s,border-color .3s}
+button:active:not(:disabled){transform:scale(.94);transition-duration:.09s}
+@keyframes pulse{0%{transform:scale(.72)}45%{transform:scale(1.14)}100%{transform:scale(1)}}
+.row .pulse{animation:pulse .55s var(--glide)}
+@supports selector(::details-content){
+details::details-content{height:0;overflow-y:clip;opacity:0;transition:height .5s var(--glide),opacity .35s,content-visibility .5s allow-discrete}
+details[open]::details-content{height:auto;opacity:1}}
+.fxlayer{position:fixed;inset:0;z-index:40;pointer-events:none;overflow:hidden}
+.fxlayer i{position:absolute;border-radius:50%;background:var(--gold)}
+.fxlayer i.rip{background:none;border:2px solid #f1dcaa}
+.glint{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+.glint::before{content:'';position:absolute;inset:-20% auto -20% 0;width:45%;background:linear-gradient(100deg,transparent,rgba(255,240,205,.38),transparent);transform:translateX(-130%) skewX(-14deg);animation:glint 1.1s var(--glide) forwards}
+@keyframes glint{to{transform:translateX(330%) skewX(-14deg)}}
+.brand.shine{background:linear-gradient(100deg,#d8c08c 40%,#fffaf0 50%,#d8c08c 60%) 100% 0/300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:shine 1.8s .35s var(--glide) both}
+@keyframes shine{to{background-position:0 0}}
+/* molten gold in the scale ring */
+.liq{position:absolute;inset:5.5%;border-radius:50%;overflow:hidden;box-shadow:inset 0 2px 5px rgba(255,250,235,.22),inset 0 -14px 34px rgba(216,192,140,.10)}
+.liq i{position:absolute;left:-60%;width:220%;height:220%;top:84%;border-radius:43%;background:linear-gradient(rgba(243,226,184,.42),rgba(160,132,74,.24) 26%);animation:slosh 7s linear infinite;transition:top 1.3s var(--glide)}
+.liq i+i{border-radius:41%;animation-duration:11s;animation-direction:reverse;opacity:.55}
+.live[data-state=measuring] .liq i{top:66%;animation-duration:3s}
+.live[data-state=stable] .liq i,.live.saved .liq i{top:52%}
+.live>div{position:relative}
+.live[data-state=stable] .num,.live.saved .num{color:#f6e8c6}
+@keyframes slosh{to{transform:rotate(1turn)}}
+#recap{animation:fadein .3s}.poster{animation:rise .6s var(--glide)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#dock>.tabs,#timer{background:#15120d}}
+@media (prefers-reduced-transparency:reduce){#dock>.tabs,#timer,#dock.lens>.tabs{background:#15120d;-webkit-backdrop-filter:none;backdrop-filter:none}.card{background:#121110!important}}
+@media (prefers-reduced-motion:reduce){button,.tabs button,.liq i,details::details-content{transition:none}.liq i,.row .pulse,.brand.shine,.poster,#recap{animation:none}.brand.shine{background:none;color:var(--accent)!important}button:active:not(:disabled){transform:none}}
 </style></body></html>
