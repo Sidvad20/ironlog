@@ -660,12 +660,31 @@ const healthSent=()=>{try{return JSON.parse(localStorage.getItem('ironlog-health
 (()=>{const q=new URLSearchParams(location.search),d=q.get('health');if(!d)return;
   if(/^\d{4}-\d\d-\d\d$/.test(d)){const m=healthSent();m[d]=Date.now();localStorage.setItem('ironlog-health',JSON.stringify(m));tab='Weight'}
   history.replaceState(null,'',location.pathname)})();
-function toHealth(d){const u=healthUrl(d);if(u)location.href=u}
-function healthUrl(d){
+/* Marked when sent, not on return: the Shortcut comes back to Safari, whose storage the Home Screen app can't see. */
+function markHealth(ds,on=true){const m=healthSent();for(const d of ds)if(on)m[d]=Date.now();else delete m[d];try{localStorage.setItem('ironlog-health',JSON.stringify(m))}catch(e){}}
+function toHealth(d){const u=healthUrl(d);if(!u)return;markHealth([d]);render();location.href=u}
+/* Older weigh-ins go in one text, one reading per line. "Iron Log History" splits it and runs the Shortcut above on each line. */
+const HISTORY_SC='Iron Log History';
+const bulkSent=()=>{try{return JSON.parse(localStorage.getItem('ironlog-health-bulk'))||[]}catch(e){return[]}};
+const olderUnsent=pts=>{const m=healthSent();return pts.slice(0,-1).map(p=>p.d).filter(d=>!m[d]&&healthPayload(d))};
+function historyUrl(ds){return'shortcuts://run-shortcut?name='+encodeURIComponent(HISTORY_SC)+'&input=text&text='+encodeURIComponent(ds.map(healthPayload).join('\n'))}
+function historyToHealth(ds){if(!ds.length)return;const u=historyUrl(ds);markHealth(ds);try{localStorage.setItem('ironlog-health-bulk',JSON.stringify(ds))}catch(e){}render();location.href=u}
+function historyRow(pts){
+  const ds=olderUnsent(pts),was=bulkSent();
+  if(ds.length)return[el('button',{textContent:'Send '+ds.length+(ds.length===1?' older weigh-in':' older weigh-ins'),onclick:()=>historyToHealth(ds)}),
+    el('p',{className:'mute',style:'font-size:12px',textContent:'Needs the “'+HISTORY_SC+'” Shortcut too.'})];
+  if(was.length)return[el('div',{className:'between'},el('p',{className:'mute',style:'font-size:12px',textContent:was.length+(was.length===1?' older weigh-in sent.':' older weigh-ins sent.')}),
+    el('button',{textContent:'Not in Health?',onclick:()=>{markHealth(was,false);try{localStorage.removeItem('ironlog-health-bulk')}catch(e){}render()}}))];
+  return[];
+}
+function healthPayload(d){
   const r=data['bw-'+d];if(!r?.kg)return null;
   const lbm=r.lbm??(r.fat!=null?Math.round(r.kg*(1-r.fat/100)*10)/10:null);
   const hm=d===iso(new Date())?new Date().toTimeString().slice(0,5):'08:00';
-  const payload=JSON.stringify({date:d+' '+hm,kg:+r.kg,fat:r.fat??'',lbm:lbm??'',bmi:r.bmi??''});
+  return JSON.stringify({date:d+' '+hm,kg:+r.kg,fat:r.fat??'',lbm:lbm??'',bmi:r.bmi??''});
+}
+function healthUrl(d){
+  const payload=healthPayload(d);if(!payload)return null;
   const back=location.origin+location.pathname+'?health='+d;
   return'shortcuts://x-callback-url/run-shortcut?name='+encodeURIComponent(HEALTH_SC)+'&input=text&text='+encodeURIComponent(payload)+'&x-success='+encodeURIComponent(back);
 }
@@ -673,9 +692,9 @@ function healthCard(pts){
   if(!onIPhone||!pts.length)return[];
   const d=pts[pts.length-1].d,sent=healthSent()[d];
   return[el('div',{className:'card'},el('h2',{textContent:'Apple Health'}),
-    el('p',{className:'mute',textContent:sent?'The '+d+' weigh-in is in Apple Health.':'Log your latest weigh-in ('+d+') to Apple Health: weight, body fat, lean mass and BMI.'}),
+    el('p',{className:'mute',textContent:sent?'The '+d+' weigh-in was sent to Apple Health.':'Log your latest weigh-in ('+d+') to Apple Health: weight, body fat, lean mass and BMI.'}),
     el('button',{className:sent?'':'primary',textContent:sent?'Send again':'Save to Apple Health',onclick:()=>toHealth(d)}),
-    el('p',{className:'mute',style:'font-size:12px',textContent:'Needs the “'+HEALTH_SC+'” Shortcut on this iPhone (one-time setup).'}))];
+    el('p',{className:'mute',style:'font-size:12px',textContent:'Needs the “'+HEALTH_SC+'” Shortcut on this iPhone (one-time setup).'}),...historyRow(pts))];
 }
 function statsCard(){
   const k=Object.keys(data).filter(k=>k.startsWith('bw-')&&Object.keys(data[k]).length>1).sort().pop();
@@ -742,7 +761,7 @@ function readingList(pts){
       if(del.textContent==='Delete'){del.textContent='Tap again to delete';return}
       remove('bw-'+p.d);undo=null;scanMsg='';render();
     }});
-    const ah=onIPhone?[el('button',{textContent:healthSent()[p.d]?'In Apple Health ✓':'Apple Health',onclick:()=>toHealth(p.d)}),' ']:[];
+    const ah=onIPhone?[el('button',{textContent:healthSent()[p.d]?'Sent to Health ✓':'Apple Health',onclick:()=>toHealth(p.d)}),' ']:[];
     return el('details',{className:'card'},row,body,el('div',{style:'margin-top:10px;text-align:right'},...ah,del));
   }).reverse()];
 }
