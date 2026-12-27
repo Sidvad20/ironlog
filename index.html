@@ -681,7 +681,8 @@ function healthPayload(d){
   const r=data['bw-'+d];if(!r?.kg)return null;
   const lbm=r.lbm??(r.fat!=null?Math.round(r.kg*(1-r.fat/100)*10)/10:null);
   const hm=d===iso(new Date())?new Date().toTimeString().slice(0,5):'08:00';
-  return JSON.stringify({date:d+' '+hm,kg:+r.kg,fat:r.fat??'',lbm:lbm??'',bmi:r.bmi??''});
+  /* Missing readings are left out, not sent blank: Shortcuts counts an empty text as a value and then can't log it. */
+  return JSON.stringify({date:d+' '+hm,kg:+r.kg,fat:r.fat??undefined,lbm:lbm??undefined,bmi:r.bmi??undefined});
 }
 function healthUrl(d){
   const payload=healthPayload(d);if(!payload)return null;
